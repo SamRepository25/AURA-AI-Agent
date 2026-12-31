@@ -21,6 +21,21 @@ pub enum AuraError {
     #[error("Ollama connection error: {0}")]
     OllamaUnavailable(String),
 
+    #[error("Operation cancelled")]
+    Cancelled,
+
+    #[error("Operation timed out: {0}")]
+    Timeout(String),
+
+    #[error("No local model selected")]
+    ModelNotSelected,
+
+    #[error("Invalid plan: {0}")]
+    InvalidPlan(String),
+
+    #[error("Approval required: {0}")]
+    ApprovalRequired(String),
+
     #[error("Resource not found: {0}")]
     NotFound(String),
 
@@ -46,6 +61,11 @@ impl AuraError {
             AuraError::PermissionDenied(_) => "PERMISSION_DENIED",
             AuraError::EmergencyStop(_) => "EMERGENCY_STOP",
             AuraError::OllamaUnavailable(_) => "OLLAMA_UNAVAILABLE",
+            AuraError::Cancelled => "CANCELLED",
+            AuraError::Timeout(_) => "TIMEOUT",
+            AuraError::ModelNotSelected => "MODEL_NOT_SELECTED",
+            AuraError::InvalidPlan(_) => "INVALID_PLAN",
+            AuraError::ApprovalRequired(_) => "APPROVAL_REQUIRED",
             AuraError::NotFound(_) => "NOT_FOUND",
             AuraError::Io(_) => "IO_ERROR",
             AuraError::Internal(_) => "INTERNAL_ERROR",
@@ -67,3 +87,28 @@ impl From<AuraError> for String {
 }
 
 pub type AuraResult<T> = Result<T, AuraError>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maps_new_m2_error_codes_and_serializes_json() {
+        let cases = [
+            (AuraError::Cancelled, "CANCELLED"),
+            (AuraError::Timeout("first token 45s".into()), "TIMEOUT"),
+            (AuraError::ModelNotSelected, "MODEL_NOT_SELECTED"),
+            (AuraError::InvalidPlan("unknown tool".into()), "INVALID_PLAN"),
+            (AuraError::ApprovalRequired("ASSIST mode".into()), "APPROVAL_REQUIRED"),
+        ];
+
+        for (err, expected_code) in cases {
+            assert_eq!(err.code(), expected_code);
+            let json_str: String = err.into();
+            let parsed: serde_json::Value =
+                serde_json::from_str(&json_str).expect("error should serialize to JSON");
+            assert_eq!(parsed["code"], expected_code);
+            assert!(parsed["message"].as_str().is_some_and(|m| !m.is_empty()));
+        }
+    }
+}
