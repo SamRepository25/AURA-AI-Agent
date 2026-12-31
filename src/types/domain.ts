@@ -1,0 +1,137 @@
+export type NavSection =
+  | "home"
+  | "chat"
+  | "tasks"
+  | "automations"
+  | "research"
+  | "memory"
+  | "tools"
+  | "activity"
+  | "settings";
+
+export type AutonomyMode = "ASK" | "ASSIST" | "AUTONOMOUS";
+
+export type ImplementationStatus = "implemented" | "partial" | "planned";
+
+export type RiskLevel =
+  | "read_only"
+  | "modify_local"
+  | "destructive"
+  | "external_comm"
+  | "system_sensitive";
+
+export interface ModuleBoundaryStatus {
+  name: string;
+  status: ImplementationStatus;
+  summary: string;
+}
+
+export interface AgentStatus {
+  state: "idle" | "halted";
+  autonomyMode: AutonomyMode;
+  emergencyStopActive: boolean;
+  milestone: string;
+  activeModules: ModuleBoundaryStatus[];
+}
+
+export interface OllamaModel {
+  name: string;
+  sizeBytes: number | null;
+  parameterSize: string | null;
+  quantizationLevel: string | null;
+  modifiedAt: string | null;
+}
+
+export interface OllamaStatus {
+  endpoint: string;
+  reachable: boolean;
+  version: string | null;
+  models: OllamaModel[];
+  error: string | null;
+  checkedAt: string;
+}
+
+export interface AppSettings {
+  autonomyMode: AutonomyMode;
+  ollamaEndpoint: string;
+  selectedModel: string;
+  confirmDestructive: boolean;
+  dbPath: string;
+}
+
+export interface SystemSnapshot {
+  os: string;
+  arch: string;
+  family: string;
+  dataDir: string;
+  dbPath: string;
+}
+
+export interface ActivityEntry {
+  id: string;
+  module: string;
+  action: string;
+  severity: "info" | "warning" | "error" | "security";
+  outcome: "success" | "blocked" | "failed" | "pending";
+  details: string;
+  createdAt: string;
+}
+
+export interface MemoryRecord {
+  id: string;
+  category: "preference" | "fact" | "workflow" | "project" | "other";
+  content: string;
+  source: string;
+  approved: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TaskRecord {
+  id: string;
+  title: string;
+  description: string;
+  status: "pending" | "awaiting_approval" | "running" | "completed" | "failed" | "cancelled";
+  autonomyMode: AutonomyMode;
+  resultSummary: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ToolRegistryEntry {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  risk: RiskLevel;
+  status: ImplementationStatus;
+  enabled: boolean;
+  requiresApproval: boolean;
+  maxAutonomyMode: AutonomyMode;
+  lockedApproval: boolean;
+}
+
+export interface AuthorizedPath {
+  id: string;
+  path: string;
+  label: string;
+  readOnly: boolean;
+  createdAt: string;
+}
+
+export interface DashboardSnapshot {
+  agent: AgentStatus;
+  settings: AppSettings;
+  ollama: OllamaStatus;
+  system: SystemSnapshot;
+  activeTasksCount: number;
+  pendingApprovalsCount: number;
+  memoryCount: number;
+  authorizedPathsCount: number;
+  recentActivity: ActivityEntry[];
+}
+
+export interface IpcErrorPayload {
+  code: string;
+  message: string;
+}

@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+.pnp.*
+
+# Build outputs
+dist/
+dist-ssr/
+src-tauri/target/
+src-tauri/gen/schemas/
+
+# Local SQLite & runtime artifacts
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+
+# Testing
+coverage/
+playwright-report/
+test-results/
+
+# Logs & OS
+*.log
+.DS_Store
+Thumbs.db
+
+# Env & local overrides
+.env
+.env.local
+.env.*.local

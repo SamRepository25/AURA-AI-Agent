@@ -1,0 +1,50 @@
+pub mod commands;
+pub mod db;
+pub mod error;
+pub mod modules;
+pub mod state;
+
+use db::Database;
+use modules::activity_logger::ActivityLogger;
+use state::AppState;
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let database = Database::open_default()
+        .expect("Failed to initialize local AURA SQLite database");
+
+    let _ = ActivityLogger::record(
+        &database,
+        "Agent Core",
+        "app.started",
+        "info",
+        "success",
+        "AURA Milestone 1 backend initialized with local SQLite storage.",
+    );
+
+    tauri::Builder::default()
+        .manage(AppState::new(database))
+        .invoke_handler(tauri::generate_handler![
+            commands::get_dashboard_snapshot,
+            commands::check_ollama_status,
+            commands::get_settings,
+            commands::update_settings,
+            commands::set_emergency_stop,
+            commands::list_activity,
+            commands::list_memories,
+            commands::create_memory,
+            commands::update_memory,
+            commands::delete_memory,
+            commands::list_tasks,
+            commands::create_task,
+            commands::update_task_status,
+            commands::delete_task,
+            commands::list_tools,
+            commands::update_tool_permission,
+            commands::list_authorized_paths,
+            commands::add_authorized_path,
+            commands::remove_authorized_path,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running AURA Tauri application");
+}
