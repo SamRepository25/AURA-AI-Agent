@@ -535,4 +535,29 @@ mod tests {
         drop(db);
         cleanup(&path);
     }
+    #[test]
+    fn agent_run_approval_preserves_run_and_step_context() {
+        let (db, path) = database();
+        let args = json!({
+            "action": "create",
+            "title": "Context-bound approval",
+            "description": "Verify approval linkage",
+            "autonomyMode": "ASSIST"
+        });
+        let pending = ToolExecutor::execute_for_run(
+            &db,
+            AutonomyMode::Assist,
+            false,
+            "tasks.manage",
+            &args,
+            "agent-run-123",
+            4,
+        ).expect("approval should be created");
+        let approval = pending.approval.expect("approval record");
+        assert_eq!(approval.run_id.as_deref(), Some("agent-run-123"));
+        assert_eq!(approval.step_index, 4);
+        drop(db);
+        cleanup(&path);
+    }
+
 }
