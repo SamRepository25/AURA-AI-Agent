@@ -61,14 +61,14 @@ export function ChatPage({ snapshot, onNavigate, onProbeOllama }: ChatPageProps)
 
   const resumeRun = async (run: StoredAgentRun) => {
     if (!run.lastExecutedApprovalId || resumingRunId) return;
-    setResumingRunId(run.runId); setError(null);
+    setResumingRunId(run.runId); setError(null); setRunning(true); setRunId(run.runId); activeRun.current = run.runId;
     try {
       const result = await ipc.resumeAgentRun(run.runId, run.lastExecutedApprovalId);
       setMessages((items) => [...items, { id: crypto.randomUUID(), role: "assistant", content: result.summary, result }]);
       await refreshApprovals();
       await refreshRuns();
     } catch (err) { setError(err instanceof Error ? err.message : "Could not resume the saved run."); }
-    finally { setResumingRunId(null); }
+    finally { setResumingRunId(null); setRunning(false); setRunId(null); activeRun.current = null; }
   };
 
   const formatApprovalArguments = (raw: string): string => {
