@@ -128,6 +128,11 @@ pub fn execute_approved_tool(approval_id: String, state: State<'_, AppState>) ->
     if let Some(run_id) = approval.run_id.as_deref() {
         match AgentRunStore::get(&state.db, run_id) {
             Ok(stored) => {
+                if stored.result.status != crate::modules::agent_core::AgentRunStatus::AwaitingApproval
+                    || stored.result.step_results.last().map(|step| step.index) != Some(approval.step_index as usize)
+                {
+                    return Err(AuraError::PermissionDenied("Approval is not for the current paused run step.".into()).into());
+                }
                 let planned = stored.result.plan.steps.iter()
                     .find(|step| step.index == approval.step_index as usize && step.tool_id == approval.tool_id)
                     .ok_or_else(|| AuraError::PermissionDenied("Approval does not match a persisted plan step.".into()).to_string())?;
