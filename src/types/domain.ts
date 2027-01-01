@@ -265,6 +265,7 @@ export interface StoredAgentRun {
   modelName: string;
   autonomyMode: AutonomyMode;
   status: string;
+  lastExecutedApprovalId: string | null;
   result: AgentRunResult;
   createdAt: string;
   updatedAt: string;
