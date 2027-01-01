@@ -1,6 +1,6 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import type {
-  ActivityEntry,
+  ActivityEntry,\n  AgentEvent,\n  AgentRunResult,
   AppSettings,
   AuthorizedPath,
   AutonomyMode,
@@ -36,7 +36,7 @@ async function callBackend<T>(cmd: string, args?: Record<string, unknown>): Prom
   }
 }
 
-export const ipc = {
+export const ipc = {\n  runAgent: (goal: string, onEvent: (event: AgentEvent) => void) => {\n    const channel = new Channel<AgentEvent>();\n    channel.onmessage = onEvent;\n    return callBackend<AgentRunResult>("run_agent", { goal, onEvent: channel });\n  },\n  cancelAgentRun: (runId: string) => callBackend<boolean>("cancel_agent_run", { runId }),
   getDashboardSnapshot: () => callBackend<DashboardSnapshot>("get_dashboard_snapshot"),
   checkOllamaStatus: (endpoint?: string) =>
     callBackend<OllamaStatus>("check_ollama_status", { endpoint }),
