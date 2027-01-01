@@ -69,7 +69,7 @@ impl AgentCore {
             state,
             autonomy_mode,
             emergency_stop_active,
-            milestone: "Milestone 2 — Agent Planning & Orchestration",
+            milestone: "Milestone 3 — Local Computer Intelligence & Safe Actions",
             active_modules: vec![
                 ModuleBoundaryStatus {
                     name: "Agent Core",
@@ -108,13 +108,13 @@ impl AgentCore {
                 },
                 ModuleBoundaryStatus {
                     name: "File Intelligence",
-                    status: "partial",
-                    summary: "Authorised-path allow-list and traversal guards implemented; indexing in M3.",
+                    status: "implemented",
+                    summary: "Authorised-root filename and text search, incremental metadata indexing, bounded document/PDF extraction, and preview-first approved single-file operations.",
                 },
                 ModuleBoundaryStatus {
                     name: "Windows Agent",
                     status: "partial",
-                    summary: "Safe read-only OS metadata snapshot; command runner planned with approval gate.",
+                    summary: "Read-only OS metadata, RAM, battery, and raw CPU counters are available; detailed process and GPU telemetry remain unsupported.",
                 },
                 ModuleBoundaryStatus {
                     name: "Task Engine",
