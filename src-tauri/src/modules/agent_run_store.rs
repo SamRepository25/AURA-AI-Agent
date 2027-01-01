@@ -149,7 +149,7 @@ fn status_name(result: &AgentRunResult) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::modules::agent_core::{AgentRunStatus, AgentRunResult};
+    use crate::modules::agent_core::AgentRunStatus;
     use crate::modules::planner::ExecutionPlan;
     use std::path::PathBuf;
 
