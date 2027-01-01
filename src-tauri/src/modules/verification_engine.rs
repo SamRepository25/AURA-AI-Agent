@@ -94,7 +94,7 @@ impl VerificationEngine {
                 valid
             }
             ("memory.manage", "list") => {
-                let current = MemoryManager::list(db)?;
+                let current = MemoryManager::list(db)?.into_iter().filter(|memory| memory.approved).collect::<Vec<_>>();
                 let listed = output.get("memories").and_then(Value::as_array);
                 let valid = listed.is_some_and(|items| {
                     items.len() <= 200
