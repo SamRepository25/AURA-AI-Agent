@@ -219,13 +219,14 @@ impl AgentCore {
                 });
             }
 
-            match ToolExecutor::execute(
+            match ToolExecutor::execute_for_run(
                 db,
                 mode,
                 emergency_stop.load(Ordering::SeqCst),
                 &step.tool_id,
                 &step.arguments,
-                None,
+                run_id,
+                step.index as u32,
             ) {
                 Ok(result) if result.status == ExecutionStatus::ApprovalRequired => {
                     step_results.push(AgentStepResult {
