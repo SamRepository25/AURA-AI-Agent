@@ -13,6 +13,7 @@ import type {
   TaskRecord,
   ToolRegistryEntry,
   FileSearchResponse,
+  FileContentSearchResponse,
 } from "../types/domain";
 import { parseIpcError } from "../types/validation";
 
@@ -96,6 +97,10 @@ export const ipc = {
   searchAuthorizedFilenames: (rootId: string, query: string, extension?: string) =>
     callBackend<FileSearchResponse>("search_authorized_filenames", {
       rootId, query, extension: extension || null, maxResults: 100, maxDepth: 8,
+    }),
+  searchAuthorizedContent: (rootId: string, query: string) =>
+    callBackend<FileContentSearchResponse>("search_authorized_content", {
+      rootId, query, maxResults: 50,
     }),
 };
 
