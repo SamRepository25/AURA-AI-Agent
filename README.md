@@ -1,129 +1,220 @@
 # AURA — Autonomous Utility & Reasoning Assistant
 
-AURA is a **local-first autonomous AI agent for Windows 11**, built with **Tauri 2**, **React + TypeScript**, **Tailwind CSS v4**, **Rust**, **SQLite (`rusqlite` bundled)**, and **Ollama**.
+<p align="center">
+  <strong>A local-first AI agent for Windows 11.</strong><br/>
+  Think locally. Act carefully. Keep control.
+</p>
 
-No cloud AI services or paid API keys are required. All application data stays locally under `%LOCALAPPDATA%\AURA\aura.db`.
+<p align="center">
+  <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%2011-0078D4?logo=windows&logoColor=white" />
+  <img alt="Tauri" src="https://img.shields.io/badge/Tauri-2-24C8D8?logo=tauri&logoColor=white" />
+  <img alt="Frontend" src="https://img.shields.io/badge/frontend-React%2019%20%7C%20TypeScript-3178C6?logo=typescript&logoColor=white" />
+  <img alt="Backend" src="https://img.shields.io/badge/backend-Rust-000000?logo=rust&logoColor=white" />
+  <img alt="Inference" src="https://img.shields.io/badge/inference-local%20Ollama-white?logo=ollama&logoColor=black" />
+  <img alt="License" src="https://img.shields.io/badge/license-not%20specified-lightgrey" />
+</p>
+
+AURA is a **local-first desktop AI agent** designed to help with everyday computer and productivity tasks while keeping inference, application data, and tool execution on the user's Windows machine.
+
+It combines a local Ollama model with a Rust-controlled agent runtime, a React desktop interface, and a local SQLite database. AURA is designed to do more than chat: it can plan work, use a limited set of registered tools, request approval when required, and verify supported results.
+
+> **Project status:** Milestones 1–5 are implemented and merged into `main`. Milestone 6 (release hardening and v1.0 validation) remains. The project is still undergoing real-world Windows and Ollama runtime validation; it is not presented as a finished production release.
 
 ---
 
-## Milestone 1 — Foundation Status
+## Contents
 
-| Area | Status | Notes |
+- [Principles](#principles)
+- [What AURA can do](#what-aura-can-do)
+- [Safety and permission model](#safety-and-permission-model)
+- [Architecture](#architecture)
+- [Milestone progress](#milestone-progress)
+- [Requirements](#requirements)
+- [Getting started](#getting-started)
+- [Development commands](#development-commands)
+- [Project structure](#project-structure)
+- [Current limitations](#current-limitations)
+
+## Principles
+
+- **Local-first:** model inference uses a local Ollama service; AURA does not require a hosted AI API or paid API key.
+- **User-controlled access:** file search is limited to directories explicitly registered by the user.
+- **Least privilege:** the model proposes plans, but the Rust backend validates tools, arguments, permissions, and execution.
+- **Approval before risk:** destructive, external-communication, and system-sensitive actions cannot be silently authorised by the model.
+- **Honest execution:** AURA should distinguish a plan from an executed action and report failures rather than claim success.
+- **Recoverability:** supported paused runs and terminal outcomes are persisted for review.
+
+Application data is stored locally in SQLite at:
+
+`%LOCALAPPDATA%\AURA\aura.db`
+
+## What AURA can do
+
+| Area | Current capability |
+| --- | --- |
+| Local AI | Connect to a loopback Ollama endpoint, detect service health, list available models, and stream model responses. |
+| Agent planning | Generate bounded structured plans and validate proposed tool calls against the Rust tool registry. |
+| File search | Search filenames and supported plain-text contents inside user-authorised directories. |
+| File indexing | Refresh bounded local file metadata for authorised roots. |
+| Document research | Extract supported local document/PDF text through the user-initiated Research workflow, subject to size limits. |
+| File organisation | Preview and request approval for supported single-file copy, move, and rename operations inside writable authorised roots. |
+| Windows information | Read supported OS, memory, battery, and CPU-counter information. |
+| Tasks | Create, update, delete, and list locally stored tasks and notes. |
+| Memory | Store and manage user-controlled local memories; agent memory access is restricted to approved entries. |
+| Run history | Persist agent run outcomes and show eligible paused runs for explicit recovery/resume. |
+| Safety controls | Apply autonomy policies, approval gates, cancellation, emergency stop, and verification for supported operations. |
+
+### Conversation and Plan & Act
+
+AURA has two distinct interaction modes:
+
+- **Conversation** is text-only. It does not execute computer tools. Use it for ordinary local-model conversation.
+- **Plan & Act** asks the agent to create a plan and use registered tools under the selected autonomy policy. Tool access still depends on configuration, permissions, and approval requirements.
+
+For example, to search for a file, use **Plan & Act** and make sure the directory containing the file has first been added to AURA's authorised directories. AURA does not silently scan the entire computer.
+
+## Safety and permission model
+
+AURA's permission engine runs in Rust, outside the language model.
+
+| Mode | Behaviour |
+| --- | --- |
+| `ASK` | Plans only. Does not execute tools. |
+| `ASSIST` | Executes permitted low-risk steps and pauses for approval when required. |
+| `AUTONOMOUS` | Executes only actions allowed by the registered tool policy; it does not override locked approval requirements. |
+
+Key safeguards:
+
+- Tool IDs and arguments are validated against the registered tool catalogue.
+- File operations are confined to explicitly authorised roots and revalidated before execution.
+- High-risk categories such as destructive, external communication, and system-sensitive actions require explicit approval.
+- Approval requests expose the exact action arguments. Approvals are single-use and tied to the pending action.
+- Emergency Stop blocks future tool execution and signals active runs to cancel. The default shortcut is `Ctrl+Shift+X`.
+- Supported operations are checked by the verification engine against fresh local state or validated system data.
+- Failed, cancelled, and halted agent outcomes are retained for diagnostics.
+- Resuming a paused run requires an explicit user action; remaining steps are checked again against current permissions and emergency-stop state.
+
+AURA intentionally does **not** give the language model unrestricted shell or filesystem access.
+
+## Architecture
+
+| Layer | Technology | Responsibility |
 | --- | --- | --- |
-| Tauri 2 + React + TS + Tailwind v4 shell | **Implemented** | Dark obsidian UI with restrained emerald accents, 9-section nav, keyboard shortcuts (`Ctrl+1..9`, `Ctrl+Shift+X`). |
-| Rust backend & SQLite database | **Implemented (source ready)** | WAL-mode SQLite schema (`settings`, `conversations`, `messages`, `memories`, `tasks`, `activity_log`, `tool_permissions`, `authorized_paths`). Requires Rust + MSVC Build Tools installed locally to compile. |
-| Agent Core (`modules/agent_core.rs`) | **Implemented (M2)** | Local planning, permission-gated execution, verification, and cooperative cancellation. Approval requests expose exact argument JSON; approved steps execute once and the original plan remains paused (automatic resume is not implemented). |
-| Planner (`modules/planner.rs`) | **Implemented (M2)** | Bounded JSON planning with strict Rust validation against the registered tool allow-list. |
-| Model Manager (`modules/model_manager.rs`) | **Implemented (M2)** | Loopback-only endpoint guard, Ollama health checks, model listing, and bounded streaming chat. |
-| Tool Manager (`modules/tool_manager.rs`) | **Implemented (M2 safe subset)** | SQLite-backed permissions and Rust dispatch for system info, disk usage, task management, and read-only approved-memory listing. |
-| Permission Engine (`modules/permission_engine.rs`) | **Implemented** | `ASK` / `ASSIST` / `AUTONOMOUS` policy enforced in Rust outside the LLM. High-risk categories (`destructive`, `external_comm`, `system_sensitive`) always require approval. |
-| Memory Manager (`modules/memory_manager.rs`) | **Implemented** | Full SQLite CRUD for user-controlled memories. |
-| File Intelligence (`modules/file_intelligence.rs`) | **Partial** | Authorised-directory allow-list, absolute-path & traversal (`..`) guards. Bounded authorised-root filename/content search is in Milestone 3. |
-| Windows Agent (`modules/windows_agent.rs`) | **Partial** | Read-only OS/architecture/data-path snapshot; broader Windows telemetry is in Milestone 3; arbitrary command execution remains intentionally excluded. |
-| Task Engine (`modules/task_engine.rs`) | **Implemented** | Persistent SQLite task CRUD and status transitions. Multi-step execution in Milestone 2. |
-| Verification Engine (`modules/verification_engine.rs`) | **Implemented (M2 safe subset)** | Verifies supported system snapshots, disk usage, task mutations, and approved-memory results. |
-| Activity Logger (`modules/activity_logger.rs`) | **Implemented** | Persistent SQLite execution & security audit log. |
-| Streaming Agent Chat | **Implemented (M2)** | Tauri channel streaming, cancellation, plan summaries, and approval controls. Approved-step execution is explicit; automatic multi-step resume is not implemented. |
+| Desktop shell | Tauri 2 | Native Windows desktop runtime and typed IPC boundary. |
+| Frontend | React 19, TypeScript, Tailwind CSS v4 | Chat workspace, navigation, settings, task and research interfaces, approval controls, and run recovery. |
+| Agent backend | Rust | Planning orchestration, tool registry, permission enforcement, execution, cancellation, and verification. |
+| Local persistence | SQLite via `rusqlite` (bundled) | Conversations, tasks, memories, permissions, authorised paths, approvals, activity, and agent-run snapshots. |
+| Local inference | Ollama | Runs the selected model through a loopback-only endpoint. |
+| Tests | Vitest, Testing Library, Playwright, Rust tests | Frontend, backend, and desktop workflow checks. |
 
----
+The model is not the security boundary. The Rust backend is responsible for validating and enforcing the operations the model proposes.
 
-## Architecture & Security Decisions
+## Milestone progress
 
-1. **Local-only data & inference**: SQLite is bundled into the Rust binary (`rusqlite` with `bundled` feature). `ModelManager::validate_local_endpoint` rejects non-loopback endpoints (`http://127.0.0.1`, `http://localhost`, `http://[::1]` only).
-2. **Permissions outside the LLM**: `PermissionEngine::evaluate` runs deterministically in Rust. Neither the frontend nor future LLM prompts can disable `locked_approval` on high-risk tools (`files.organize`, `files.read_document`, `memory.manage`, `windows.run_command`).
-3. **Least-privilege Tauri 2 capabilities & CSP**: `capabilities/default.json` grants only `core:default`. `tauri.conf.json` restricts `connect-src` to `'self'`, loopback Ollama, and Tauri IPC.
-4. **No silent full-disk scanning**: File Intelligence accepts only explicitly registered absolute directories without `..` traversal segments and checks canonicalized containment (`is_within_authorized_root`).
-5. **Emergency Stop**: `AppState::emergency_stop` (`AtomicBool`) immediately blocks permission changes and future tool executions; shortcut `Ctrl+Shift+X`.
-6. **Untrusted content**: Future document/PDF readers and external text inputs will be quarantined as untrusted data separated from system instructions.
-7. **Honest preview mode**: When opened in a standard browser without the Tauri runtime (`npm run dev`), AURA displays an explicit preview banner instead of simulating backend data.
+| Milestone | Scope | Status |
+| --- | --- | --- |
+| M1 — Foundation | Tauri desktop shell, React UI, Rust backend, SQLite persistence, settings, and core modules. | **Complete** |
+| M2 — Intelligence Core | Ollama integration, structured planning, agent orchestration, streaming, cancellation, tool execution, and approval controls. | **Complete** |
+| M3 — Tools & Computer Access | Authorised-root file search, indexing, document extraction, safe file operations, Windows snapshots, and saved-run recovery UI. | **Complete** |
+| M4 — Memory & Autonomy | Persistent user-controlled memory, autonomy modes, permission-aware execution, and recoverable agent workflows. | **Complete** |
+| M5 — Verification & Reliability | Independent result checks, persisted terminal outcomes, safer resume checks, and reliability tests. | **Complete** |
+| M6 — Release | Final security and performance hardening, full Windows runtime validation, packaging, and v1.0 release readiness. | **Pending** |
 
----
+Milestone completion refers to implementation and integration in the repository. It does not mean every supported workflow has passed end-to-end testing on every Windows configuration.
 
-## Prerequisites (Windows 11)
+## Requirements
 
-- **Node.js** 20+ & **npm** 10+
-- **WebView2 Runtime** (preinstalled on Windows 11)
-- **Rust toolchain (`rustup` / `cargo`)** + **Visual Studio C++ Build Tools (MSVC)** — required to compile `src-tauri/`
-- **Ollama** (optional for M1; required for local inference) — install manually; AURA never auto-downloads large models.
+- Windows 11
+- Node.js 20 or later
+- npm 10 or later
+- Rust toolchain (`rustup` and `cargo`)
+- Visual Studio C++ Build Tools (MSVC)
+- WebView2 Runtime (normally included with Windows 11)
+- [Ollama](https://ollama.com/) for local model inference
 
-## Commands
+AURA does not automatically download models. Install Ollama and pull a model that fits your machine. For example:
 
 ```powershell
-# Install dependencies
+ollama pull qwen3:4b
+ollama list
+```
+
+Model speed and first-token latency depend on the model, available RAM/VRAM, and local Ollama configuration.
+
+## Getting started
+
+1. Clone the repository and enter the project directory.
+2. Install the JavaScript dependencies.
+3. Install and start Ollama.
+4. Pull a local model and confirm it appears in `ollama list`.
+5. Start AURA in the Tauri desktop runtime.
+6. In AURA Settings, configure the local Ollama endpoint and select the installed model.
+7. Add only the directories AURA is allowed to search to its authorised-path list.
+8. Start in **ASK** mode to inspect a plan before allowing execution.
+
+```powershell
+git clone https://github.com/SamRepository25/AURA-AI-Agent.git
+cd AURA-AI-Agent
 npm install
-
-# Run frontend dev server (browser preview mode)
-npm run dev
-
-# Run full Tauri 2 desktop app (requires Rust + MSVC Build Tools)
+ollama pull qwen3:4b
 npm run tauri dev
-
-# TypeScript check + production frontend build
-npm run build
-
-# Unit & component tests (Vitest)
-npm test
-
-# End-to-end tests (Playwright)
-npm run test:e2e
-
-# Rust backend checks & unit tests
-cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
----
+The usual local Ollama endpoint is `http://127.0.0.1:11434`. AURA's model manager restricts inference endpoints to loopback addresses.
 
-## Project Layout
+> **Important:** `npm run dev` starts the browser preview, not the native Tauri desktop runtime. Agent execution and computer tools require the Windows desktop app.
 
-```
-D:\Projects\AURA\
-├── src/                  # React + TypeScript + Tailwind CSS v4 frontend
-│   ├── components/       # Layout shell & reusable UI primitives
-│   ├── hooks/            # Central state & keyboard shortcut hooks
-│   ├── pages/            # Home, Chat, Tasks, Automations, Research, Memory, Tools, Activity, Settings
-│   ├── services/         # Typed Tauri IPC, Ollama probe, settings validation
-│   ├── types/            # Domain types & Zod validation schemas
-│   └── test/             # Vitest unit & component tests
-├── e2e/                  # Playwright E2E smoke test
-└── src-tauri/            # Tauri 2 Rust backend
-    ├── capabilities/     # Least-privilege Tauri 2 permissions
-    ├── icons/            # Generated PNG & ICO assets
+## Development commands
+
+Run these from the repository root unless noted otherwise.
+
+| Command | Purpose |
+| --- | --- |
+| `npm install` | Install frontend and Tauri CLI dependencies. |
+| `npm run dev` | Start the Vite browser preview. |
+| `npm run tauri dev` | Build and launch the native Tauri development app. |
+| `npm run typecheck` | Type-check frontend and Node/Vite TypeScript. |
+| `npm test` | Run Vitest unit and component tests. |
+| `npm run build` | Type-check and create the production frontend build. |
+| `npm run test:e2e` | Run Playwright end-to-end tests. |
+| `cargo check --manifest-path src-tauri/Cargo.toml --locked` | Check the Rust backend against the committed lockfile. |
+| `cargo test --manifest-path src-tauri/Cargo.toml` | Run Rust backend tests. |
+
+## Project structure
+
+```text
+AURA-AI-Agent/
+├── .github/
+│   └── workflows/          # Frontend and Rust CI workflows
+├── docs/                   # Architecture audits and milestone documentation
+├── e2e/                    # Playwright end-to-end tests
+├── src/
+│   ├── components/         # Layout and reusable UI components
+│   ├── hooks/              # Frontend state and keyboard shortcuts
+│   ├── pages/              # Dashboard, chat, tasks, research, memory, tools, settings
+│   ├── services/           # Typed Tauri IPC and local service integration
+│   ├── types/              # Domain types and validation schemas
+│   └── test/               # Vitest tests
+└── src-tauri/
+    ├── capabilities/       # Tauri capability permissions
     └── src/
-        ├── commands/     # Typed IPC command handlers
-        ├── db/           # SQLite schema & connection management
-        └── modules/      # 11 independent core architecture modules
+        ├── commands/       # Tauri IPC command handlers
+        ├── db/             # SQLite schema and database access
+        └── modules/        # Agent, model, tools, permissions, memory, files, verification
 ```
 
+## Current limitations
+
+- AURA is still in active development; a packaged, production v1.0 release is not yet declared.
+- File search only covers directories explicitly registered by the user. It is not a full-disk search.
+- File content search is bounded and supports plain-text files; it is not a universal search engine for every file format.
+- Document/PDF extraction is size-bounded. Extracted document text is treated as untrusted input.
+- File organisation is limited to supported single-file operations within writable authorised roots and requires explicit approval.
+- Detailed process and GPU telemetry are not yet implemented.
+- Arbitrary shell/command execution is intentionally not available as an unrestricted agent capability.
+- Automatic unattended continuation of multi-step plans is not supported; approval and resume are explicit.
+- Full packaged-installer, performance, and end-to-end Windows runtime validation remain part of M6.
 
 ---
 
-## Milestone 2 — Core Agent Integration (merged)
-
-Milestone 2 connects the local Ollama planner to the Rust agent orchestration layer and the React chat workspace.
-
-| Step | Scope | Status |
-| --- | --- | --- |
-| 1 | Versioned approvals migration and typed errors | Implemented |
-| 2 | Hardened loopback Ollama manager and bounded streaming | Implemented |
-| 3 | Conversation storage and single-use approval manager | Implemented |
-| 4 | Safe Rust tool execution and outcome verification | Implemented |
-| 5 | Validated planner, agent orchestration, and cancellation registry | Implemented |
-| 6 | Tauri agent IPC, streaming events, cancellation, and approval commands | Merged into main |
-| 7 | React local-agent chat and approval controls | Merged into main |
-| 8 | CI, documentation, and release validation | CI passed; Windows runtime validation pending |
-
-The agent UI uses Tauri IPC in the desktop runtime. Browser preview mode does not simulate model execution. Agent plans are validated in Rust, and tool execution remains constrained by the Rust allow-list, autonomy policy, approval records, and verification engine.
-
-The first run requires Ollama to be installed and running locally, with a model selected in Settings. AURA does not automatically download models or use cloud inference.
-
-
-## Current status and next milestone
-
-Milestone 2 is merged into `main` (PR #4, merge commit `13cb1f4`). The CI workflows passed on the integration branch before merge. The desktop application still requires end-to-end validation on Windows with a locally installed Ollama model. See [the post-M2 audit and M3 blueprint](docs/MILESTONE_2_AUDIT_AND_MILESTONE_3_BLUEPRINT.md) for open approval-flow findings, runtime test requirements, and the proposed Milestone 3 scope.
-
-
-## Milestone 3 — Local Computer Intelligence & Safe Actions
-
-Milestone 3 is being delivered in staged, security-reviewed pull requests. The merged foundation provides exact-action approval display, authorised-root filename and plain-text search, incremental metadata indexing, memory filtering/export, and read-only Windows RAM/battery snapshots. PR #7 adds bounded local document/PDF extraction, a Research UI for document reading, preview-first single-file copy/move/rename with explicit approval, schema-v4 persisted run snapshots, and a saved-run recovery view.
-
-**Important limitations:** persisted paused plans are visible after restart and can be explicitly resumed only after the exact approval has been consumed; resume claims are single-use and remaining steps are rechecked against current permissions, emergency-stop state, and cancellation. File operations are restricted to single files inside writable authorised roots, with existing destination folders, a 256 MiB size cap, revalidation, and approval. PDF extraction is bounded by an 8 MiB input and 2 MiB output cap; extracted text is untrusted data. GPU/process telemetry, automatic multi-step resume, and packaged Windows runtime/installer validation remain outstanding. CI source checks do not substitute for testing on the target Windows machine with Ollama.
+**Repository:** [SamRepository25/AURA-AI-Agent](https://github.com/SamRepository25/AURA-AI-Agent)
