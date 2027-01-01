@@ -1,9 +1,11 @@
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use chrono::Utc;
 use serde::Serialize;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::db::Database;
@@ -86,7 +88,8 @@ impl FileOperationManager {
             "sourceRelative": source_rel.to_string_lossy(),
             "destinationRelative": destination_rel.to_string_lossy(),
             "expectedSizeBytes": metadata.len(),
-            "expectedModifiedUnixSeconds": modified
+            "expectedModifiedUnixSeconds": modified,
+            "expectedSha256": sha256_file(&source)?
         });
         let approval = ApprovalManager::create(db, NewApproval {
             task_id: None,
@@ -124,6 +127,7 @@ impl FileOperationManager {
         let destination_rel_text = args.get("destinationRelative").and_then(Value::as_str).ok_or_else(|| AuraError::Validation("Invalid stored destination path.".into()))?;
         let expected_size = args.get("expectedSizeBytes").and_then(Value::as_u64).ok_or_else(|| AuraError::Validation("Invalid stored file size.".into()))?;
         let expected_modified = args.get("expectedModifiedUnixSeconds").and_then(Value::as_u64).ok_or_else(|| AuraError::Validation("Invalid stored modification time.".into()))?;
+        let expected_sha256 = args.get("expectedSha256").and_then(Value::as_str).ok_or_else(|| AuraError::Validation("Invalid stored file fingerprint.".into()))?;
         let (root, _, read_only) = authorised_root(db, root_id)?;
         if read_only { return Err(AuraError::PermissionDenied("This authorised folder is read-only.".into())); }
         let source_rel = safe_relative(source_rel_text)?;
@@ -135,7 +139,7 @@ impl FileOperationManager {
         }
         let source_meta = std::fs::symlink_metadata(root.join(&source_rel))?;
         let modified = source_meta.modified().ok().and_then(|time| time.duration_since(UNIX_EPOCH).ok()).map(|v| v.as_secs()).unwrap_or(0);
-        if source_meta.file_type().is_symlink() || source_meta.len() != expected_size || modified != expected_modified {
+        if source_meta.file_type().is_symlink() || source_meta.len() != expected_size || modified != expected_modified || sha256_file(&source_path)? != expected_sha256 {
             return Err(AuraError::PermissionDenied("Source changed after preview; create a new preview and approval.".into()));
         }
         let destination_path = root.join(&destination_rel);
@@ -177,6 +181,19 @@ impl FileOperationManager {
     }
 }
 
+
+
+fn sha256_file(path: &Path) -> AuraResult<String> {
+    let mut file = std::fs::File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let read = file.read(&mut buffer)?;
+        if read == 0 { break; }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect::<Vec<_>>().join(""))
+}
 
 fn require_file_operation_permission(db: &Database, mode: AutonomyMode, emergency_stop: bool) -> AuraResult<()> {
     let tool = ToolManager::list_with_permissions(db)?.into_iter()
