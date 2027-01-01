@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant, UNIX_EPOCH};
@@ -54,6 +55,16 @@ pub struct FileContentSearchResponse {
     pub results: Vec<FileContentMatch>,
     pub scanned_files: usize,
     pub skipped_oversized: usize,
+    pub truncated: bool,
+    pub elapsed_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileIndexSummary {
+    pub root_id: String,
+    pub indexed_files: usize,
+    pub removed_stale: usize,
     pub truncated: bool,
     pub elapsed_ms: u64,
 }
@@ -154,6 +165,89 @@ impl FileIntelligence {
             let changed = conn.execute("DELETE FROM authorized_paths WHERE id = ?1", [id])?;
             if changed == 0 { return Err(AuraError::NotFound("Authorised directory not found.".into())); }
             Ok(())
+        })
+    }
+
+    /// Incrementally refresh metadata for one authorised root. A partial scan never removes old index rows.
+    pub fn refresh_index(db: &Database, root_id: &str) -> AuraResult<FileIndexSummary> {
+        if Uuid::parse_str(root_id).is_err() {
+            return Err(AuraError::Validation("Invalid authorised directory identifier.".into()));
+        }
+        let root_path = db.with_conn(|conn| {
+            conn.query_row("SELECT path FROM authorized_paths WHERE id = ?1", [root_id], |r| r.get::<_, String>(0))
+                .map_err(|_| AuraError::NotFound("Authorised directory not found.".into()))
+        })?;
+        let root = PathBuf::from(root_path).canonicalize()
+            .map_err(|_| AuraError::PermissionDenied("Authorised directory is no longer accessible.".into()))?;
+        if !root.is_dir() { return Err(AuraError::PermissionDenied("Authorised path is no longer a directory.".into())); }
+
+        let started = Instant::now();
+        let mut stack = vec![(root.clone(), 0usize)];
+        let mut rows: Vec<(String, String, String, u64, Option<String>)> = Vec::new();
+        let mut visited = 0usize;
+        let mut truncated = false;
+        while let Some((directory, depth)) = stack.pop() {
+            if started.elapsed() >= MAX_SEARCH_DURATION || visited >= 20_000 {
+                truncated = true; break;
+            }
+            let Ok(entries) = std::fs::read_dir(&directory) else { continue; };
+            for entry in entries {
+                if started.elapsed() >= MAX_SEARCH_DURATION || visited >= 20_000 {
+                    truncated = true; break;
+                }
+                let Ok(entry) = entry else { continue; };
+                visited += 1;
+                let name = entry.file_name().to_string_lossy().to_string();
+                if name.starts_with('.') { continue; }
+                let Ok(kind) = entry.file_type() else { continue; };
+                if kind.is_symlink() { continue; }
+                let path = entry.path();
+                let Ok(canonical) = path.canonicalize() else { continue; };
+                if !canonical.starts_with(&root) { continue; }
+                if kind.is_dir() {
+                    if depth < MAX_SEARCH_DEPTH { stack.push((canonical, depth + 1)); }
+                    continue;
+                }
+                if !kind.is_file() { continue; }
+                let Ok(metadata) = std::fs::metadata(&canonical) else { continue; };
+                let relative = match canonical.strip_prefix(&root) { Ok(p) => p.to_string_lossy().to_string(), Err(_) => continue };
+                let extension = path.extension().and_then(|v| v.to_str()).unwrap_or("").to_ascii_lowercase();
+                let modified = metadata.modified().ok().and_then(|v| v.duration_since(UNIX_EPOCH).ok())
+                    .map(|v| chrono::DateTime::<chrono::Utc>::from(UNIX_EPOCH + v).to_rfc3339());
+                rows.push((relative, name, extension, metadata.len(), modified));
+            }
+        }
+
+        let indexed_files = rows.len();
+        let now = Utc::now().to_rfc3339();
+        let removed_stale = db.with_conn(|conn| {
+            let tx = conn.unchecked_transaction()?;
+            let mut existing = HashSet::new();
+            {
+                let mut stmt = tx.prepare("SELECT relative_path FROM file_index WHERE root_id = ?1")?;
+                let mapped = stmt.query_map([root_id], |r| r.get::<_, String>(0))?;
+                for row in mapped { existing.insert(row?); }
+            }
+            let mut current = HashSet::new();
+            for (relative, name, extension, size, modified) in &rows {
+                current.insert(relative.clone());
+                tx.execute(
+                    "INSERT INTO file_index (root_id, relative_path, name, extension, size_bytes, modified_at, indexed_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT(root_id, relative_path) DO UPDATE SET name=excluded.name, extension=excluded.extension, size_bytes=excluded.size_bytes, modified_at=excluded.modified_at, indexed_at=excluded.indexed_at",
+                    params![root_id, relative, name, extension, *size as i64, modified, now],
+                )?;
+            }
+            let mut removed = 0usize;
+            if !truncated {
+                for stale in existing.difference(&current) {
+                    removed += tx.execute("DELETE FROM file_index WHERE root_id = ?1 AND relative_path = ?2", params![root_id, stale])?;
+                }
+            }
+            tx.commit()?;
+            Ok(removed)
+        })?;
+        Ok(FileIndexSummary {
+            root_id: root_id.to_owned(), indexed_files, removed_stale, truncated,
+            elapsed_ms: started.elapsed().as_millis().min(u64::MAX as u128) as u64,
         })
     }
 
