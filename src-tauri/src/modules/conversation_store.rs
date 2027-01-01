@@ -154,7 +154,7 @@ impl ConversationStore {
 
 fn validate_id(id: &str) -> AuraResult<&str> {
     let value=id.trim();
-    if value.is_empty() || value.len()>128 || value.chars().any(char::is_control) {
+    if uuid::Uuid::parse_str(value).is_err() {
         return Err(AuraError::Validation("Invalid identifier.".into()));
     }
     Ok(value)
