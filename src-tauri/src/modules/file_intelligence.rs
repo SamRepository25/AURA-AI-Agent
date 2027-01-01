@@ -329,7 +329,7 @@ impl FileIntelligence {
                 scanned_files += 1;
                 let Ok(text) = std::str::from_utf8(&bytes) else { continue; };
                 if let Some(line) = text.lines().find(|line| line.to_lowercase().contains(&needle)) {
-                    let snippet = line.chars().take(320).collect::<String>().replace('\\0', "�");
+                    let snippet = line.chars().take(320).collect::<String>().replace('\0', "�");
                     let relative_path = match canonical.strip_prefix(&root) { Ok(p) => p.to_string_lossy().to_string(), Err(_) => continue };
                     results.push(FileContentMatch {
                         name, relative_path, snippet, size_bytes: metadata.len(),
