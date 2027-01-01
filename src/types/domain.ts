@@ -153,6 +153,12 @@ export interface AgentRunResult {
   summary: string;
 }
 
+export type LocalChatEvent =
+  | { type: "started"; runId: string }
+  | { type: "delta"; text: string }
+  | { type: "completed"; model: string }
+  | { type: "failed"; message: string };
+
 export type AgentEvent =
   | { type: "started"; runId: string }
   | { type: "delta"; text: string }
