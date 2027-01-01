@@ -6,6 +6,7 @@ on:
       - feature/m2-step-3-conversation-approvals
       - feature/m2-step-4-safe-tool-executor
       - feature/m2-step-5-planner-agent-core
+      - feature/m2-steps-6-8-integration-release
   pull_request:
     branches:
       - main
@@ -27,7 +28,7 @@ jobs:
           components: rustfmt
 
       - name: Format new Rust modules
-        run: rustfmt --edition 2021 src-tauri/src/modules/conversation_store.rs src-tauri/src/modules/approval_manager.rs src-tauri/src/modules/tool_executor.rs src-tauri/src/modules/verification_engine.rs src-tauri/src/modules/tool_manager.rs src-tauri/src/modules/planner.rs src-tauri/src/modules/cancellation_registry.rs src-tauri/src/modules/agent_core.rs src-tauri/src/state.rs
+        run: rustfmt --edition 2021 src-tauri/src/modules/conversation_store.rs src-tauri/src/modules/approval_manager.rs src-tauri/src/modules/tool_executor.rs src-tauri/src/modules/verification_engine.rs src-tauri/src/modules/tool_manager.rs src-tauri/src/modules/planner.rs src-tauri/src/modules/cancellation_registry.rs src-tauri/src/modules/agent_core.rs src-tauri/src/state.rs src-tauri/src/commands/agent.rs
 
       - name: Run Rust tests
         run: cargo test --manifest-path src-tauri/Cargo.toml
