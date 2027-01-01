@@ -157,6 +157,16 @@ impl FileOperationManager {
             "move" | "rename" => std::fs::rename(&source_path, &destination_path)?,
             _ => return Err(AuraError::Validation("Unsupported stored file operation.".into())),
         }
+        let destination_metadata = std::fs::metadata(&destination_path)?;
+        if !destination_metadata.is_file() || destination_metadata.len() != expected_size {
+            return Err(AuraError::Internal("File operation result did not pass destination verification.".into()));
+        }
+        if operation != "copy" && source_path.exists() {
+            return Err(AuraError::Internal("Moved source still exists after file operation.".into()));
+        }
+        if operation == "copy" && !source_path.exists() {
+            return Err(AuraError::Internal("Copy operation unexpectedly removed the source.".into()));
+        }
         Ok(FileOperationResult {
             operation: operation.to_owned(),
             source_relative: source_rel.to_string_lossy().replace('\\', "/"),
