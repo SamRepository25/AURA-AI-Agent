@@ -122,9 +122,15 @@ impl AgentRunStore {
         if serde_json::to_string(&planned.arguments)? != approval.args_json {
             return Err(AuraError::PermissionDenied("Approval arguments differ from the persisted plan.".into()));
         }
+        if stored.result.step_results.last().map(|step| step.index) != Some(approval.step_index as usize) {
+            return Err(AuraError::PermissionDenied("Approval is not for the current paused step.".into()));
+        }
         let step = stored.result.step_results.iter_mut()
             .find(|step| step.index == approval.step_index as usize && step.tool_id == approval.tool_id)
             .ok_or_else(|| AuraError::PermissionDenied("Approval does not match a paused plan result.".into()))?;
+        if step.result.as_ref().map_or(true, |result| result.status != crate::modules::tool_executor::ExecutionStatus::ApprovalRequired) {
+            return Err(AuraError::PermissionDenied("Plan step is not awaiting approval.".into()));
+        }
         step.result = Some(execution);
         step.error = None;
         Self::save(db, &stored.goal, &stored.model_name, stored.autonomy_mode, &stored.result)?;
