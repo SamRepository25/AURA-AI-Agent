@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Compass, FileSearch, FileText, ShieldCheck } from "lucide-react";
-import type { AuthorizedPath, FileSearchResponse } from "../types/domain";
+import type { AuthorizedPath, FileContentSearchResponse, FileSearchResponse } from "../types/domain";
 import { ipc, isTauriRuntime } from "../services/ipc";
 import { StatusBadge } from "../components/layout/StatusBadge";
 import { Card } from "../components/ui/Card";
@@ -12,6 +12,8 @@ export function ResearchPage() {
   const [query, setQuery] = useState("");
   const [extension, setExtension] = useState("");
   const [result, setResult] = useState<FileSearchResponse | null>(null);
+  const [contentResult, setContentResult] = useState<FileContentSearchResponse | null>(null);
+  const [searchMode, setSearchMode] = useState<"filename" | "content">("filename");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const desktop = isTauriRuntime();
@@ -30,8 +32,13 @@ export function ResearchPage() {
     setLoading(true);
     setError(null);
     setResult(null);
+    setContentResult(null);
     try {
-      setResult(await ipc.searchAuthorizedFilenames(rootId, query.trim(), extension.trim()));
+      if (searchMode === "content") {
+        setContentResult(await ipc.searchAuthorizedContent(rootId, query.trim()));
+      } else {
+        setResult(await ipc.searchAuthorizedFilenames(rootId, query.trim(), extension.trim()));
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Filename search failed.");
     } finally {
@@ -60,6 +67,10 @@ export function ResearchPage() {
           <EmptyState icon={<ShieldCheck className="h-5 w-5" />} title="No authorised folders" description="Add a folder in Settings → Authorised Directories. AURA never silently scans the whole PC." />
         ) : (
           <form onSubmit={(event) => void search(event)} className="space-y-3">
+            <div className="mb-1 flex flex-wrap gap-2">
+              <button type="button" onClick={() => { setSearchMode("filename"); setResult(null); setContentResult(null); }} className={searchMode === "filename" ? "rounded-md bg-emerald-500/15 px-3 py-1.5 text-[11px] text-emerald-200 ring-1 ring-emerald-500/30" : "rounded-md border border-[#26352d] px-3 py-1.5 text-[11px] text-[#91a49a]"}>Filename search</button>
+              <button type="button" onClick={() => { setSearchMode("content"); setResult(null); setContentResult(null); }} className={searchMode === "content" ? "rounded-md bg-emerald-500/15 px-3 py-1.5 text-[11px] text-emerald-200 ring-1 ring-emerald-500/30" : "rounded-md border border-[#26352d] px-3 py-1.5 text-[11px] text-[#91a49a]"}>Text content search</button>
+            </div>
             <div className="grid gap-3 md:grid-cols-3">
               <label className="text-xs text-[#9aada3] md:col-span-1">Search within
                 <select value={rootId} onChange={(event) => setRootId(event.target.value)} className="mt-1 w-full rounded-lg border border-[#26352d] bg-[#0a0f0d] px-3 py-2 text-xs text-[#e6ece9]">
@@ -69,14 +80,23 @@ export function ResearchPage() {
               <label className="text-xs text-[#9aada3] md:col-span-1">Filename contains
                 <input value={query} onChange={(event) => setQuery(event.target.value)} maxLength={256} required placeholder="e.g. report" className="mt-1 w-full rounded-lg border border-[#26352d] bg-[#0a0f0d] px-3 py-2 text-xs text-[#e6ece9]" />
               </label>
-              <label className="text-xs text-[#9aada3]">Extension (optional)
+              {searchMode === "filename" && <label className="text-xs text-[#9aada3]">Extension (optional)
                 <input value={extension} onChange={(event) => setExtension(event.target.value.replace(/^\./, ""))} maxLength={32} placeholder="pdf, txt, md…" className="mt-1 w-full rounded-lg border border-[#26352d] bg-[#0a0f0d] px-3 py-2 text-xs text-[#e6ece9]" />
-              </label>
+              </label>}
             </div>
+            <p className="text-[10px] leading-relaxed text-[#6f8379]">{searchMode === "content" ? "Search reads only plain-text files (TXT, Markdown, CSV, JSON, LOG, YAML, TOML), capped at 1 MiB per file and 16 MiB per search. Binary and PDF files are skipped." : "Search checks filenames only and does not read file contents."}</p>
             <button disabled={loading || !rootId || !query.trim()} className="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-[#07100b] disabled:opacity-50">{loading ? "Searching…" : "Search authorised folder"}</button>
           </form>
         )}
         {error && <p role="alert" className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-200">{error}</p>}
+        {contentResult && <section className="mt-4 border-t border-[#1b2721] pt-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#8ea198]">
+            <span>{contentResult.results.length} match(es) · {contentResult.scannedFiles} text file(s) read · {contentResult.elapsedMs} ms</span>
+            {contentResult.truncated && <StatusBadge label="Search limit reached — results may be partial" tone="amber" />}
+          </div>
+          {contentResult.skippedOversized > 0 && <p className="mb-2 text-[10px] text-amber-200">{contentResult.skippedOversized} file(s) exceeded the 1 MiB per-file limit and were skipped.</p>}
+          {contentResult.results.length === 0 ? <p className="text-xs text-[#81958b]">No matching text found in supported files.</p> : <div className="space-y-2">{contentResult.results.map((item) => <div key={item.relativePath} className="rounded-lg border border-[#223029] bg-[#0b110e] p-3"><div className="text-xs font-medium text-[#dce7e0]">{item.name}</div><p className="mt-1 break-all font-mono text-[10px] text-[#8ea198]">{item.relativePath}</p><pre className="mt-2 whitespace-pre-wrap break-words text-[11px] leading-relaxed text-[#b8c9bf]">{item.snippet}</pre><p className="mt-1 text-[10px] text-[#6f8379]">{item.sizeBytes.toLocaleString()} bytes · Extracted text is untrusted content.</p></div>)}</div>}
+        </section>}
         {result && <section className="mt-4 border-t border-[#1b2721] pt-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#8ea198]">
             <span>{result.results.length} result(s) · {result.scannedEntries} entries checked · {result.elapsedMs} ms</span>
