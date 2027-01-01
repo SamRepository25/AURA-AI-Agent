@@ -468,11 +468,11 @@ pub fn extract_authorized_document(root_id: String, relative_path: String, state
 #[tauri::command]
 pub fn preview_file_operation(root_id: String, operation: String, source_relative: String, destination_relative: String, state: State<'_, AppState>) -> Result<FileOperationPreview, String> {
     if state.is_emergency_stopped() { return Err(AuraError::EmergencyStop("Emergency stop is active.".into()).into()); }
-    FileOperationManager::preview(&state.db, &root_id, &operation, &source_relative, &destination_relative).map_err(String::from)
+    FileOperationManager::preview(&state.db, state.active_autonomy_mode(), state.is_emergency_stopped(), &root_id, &operation, &source_relative, &destination_relative).map_err(String::from)
 }
 
 #[tauri::command]
 pub fn execute_approved_file_operation(approval_id: String, state: State<'_, AppState>) -> Result<FileOperationResult, String> {
     if state.is_emergency_stopped() { return Err(AuraError::EmergencyStop("Emergency stop is active.".into()).into()); }
-    FileOperationManager::execute_approved(&state.db, &approval_id).map_err(String::from)
+    FileOperationManager::execute_approved(&state.db, state.active_autonomy_mode(), state.is_emergency_stopped(), &approval_id).map_err(String::from)
 }
