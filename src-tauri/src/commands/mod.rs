@@ -1,3 +1,4 @@
+pub mod agent;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
