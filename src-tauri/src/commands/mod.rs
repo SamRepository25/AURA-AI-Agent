@@ -6,6 +6,7 @@ use crate::error::AuraError;
 use crate::modules::activity_logger::{ActivityEntry, ActivityLogger};
 use crate::modules::agent_core::{AgentCore, AgentStatus};
 use crate::modules::file_intelligence::{AuthorizedPath, FileIntelligence};
+use crate::modules::document_extractor::{DocumentExtractor, DocumentText};
 use crate::modules::memory_manager::{MemoryManager, MemoryRecord};
 use crate::modules::model_manager::{ModelManager, OllamaStatus};
 use crate::modules::permission_engine::AutonomyMode;
@@ -455,4 +456,10 @@ pub fn search_authorized_filenames(
         &format!("Filename search in authorised root {} returned {} result(s); {} entries scanned.", root_id, result.results.len(), result.scanned_entries),
     );
     Ok(result)
+}
+
+
+#[tauri::command]
+pub fn extract_authorized_document(root_id: String, relative_path: String, state: State<'_, AppState>) -> Result<DocumentText, String> {
+    DocumentExtractor::extract_authorized(&state.db, &root_id, &relative_path).map_err(String::from)
 }
