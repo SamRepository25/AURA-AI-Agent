@@ -163,12 +163,16 @@ fn validate_tool_id(tool_id: &str) -> AuraResult<()> {
 }
 
 fn validate_action(tool_id: &str, args: &Value) -> AuraResult<String> {
-    let action = args
-        .get("action")
-        .and_then(Value::as_str)
-        .unwrap_or("run")
-        .trim()
-        .to_ascii_lowercase();
+    let action = match args.get("action") {
+        None => "run",
+        Some(Value::String(value)) => value.trim(),
+        Some(_) => {
+            return Err(AuraError::InvalidPlan(
+                "Tool action must be a string.".into(),
+            ));
+        }
+    }
+    .to_ascii_lowercase();
 
     let valid = match tool_id {
         "system.info" | "system.disk_usage" => action == "run",
@@ -215,7 +219,15 @@ fn validate_action_arguments(tool_id: &str, action: &str, args: &Value) -> AuraR
                     return Err(AuraError::InvalidPlan("Task description exceeds 4000 characters.".into()));
                 }
             }
-            let mode = args.get("autonomyMode").and_then(Value::as_str).unwrap_or("ASK");
+            let mode = match args.get("autonomyMode") {
+                None => "ASK",
+                Some(Value::String(value)) => value.as_str(),
+                Some(_) => {
+                    return Err(AuraError::InvalidPlan(
+                        "Task autonomy mode must be a string.".into(),
+                    ));
+                }
+            };
             mode.parse::<AutonomyMode>()?;
             Ok(())
         }
