@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Bot, Cpu, Send, Square, Terminal } from "lucide-react";
-import type { AgentEvent, AgentRunResult, DashboardSnapshot, NavSection, PendingApproval } from "../types/domain";
+import type { AgentEvent, AgentRunResult, DashboardSnapshot, NavSection, PendingApproval, StoredAgentRun } from "../types/domain";
 import { StatusBadge } from "../components/layout/StatusBadge";
 import { Card } from "../components/ui/Card";
 import { ipc, isTauriRuntime } from "../services/ipc";
@@ -27,7 +27,14 @@ export function ChatPage({ snapshot, onNavigate, onProbeOllama }: ChatPageProps)
   const [runId, setRunId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [approvals, setApprovals] = useState<PendingApproval[]>([]);
+  const [recoverableRuns, setRecoverableRuns] = useState<StoredAgentRun[]>([]);
   const activeRun = useRef<string | null>(null);
+
+  const refreshRuns = async () => {
+    if (!isTauriRuntime()) return;
+    try { setRecoverableRuns(await ipc.listRecoverableAgentRuns()); }
+    catch (err) { setError(err instanceof Error ? err.message : "Could not load saved agent runs."); }
+  };
 
   const refreshApprovals = async () => {
     if (!isTauriRuntime()) return;
@@ -35,7 +42,7 @@ export function ChatPage({ snapshot, onNavigate, onProbeOllama }: ChatPageProps)
     catch (err) { setError(err instanceof Error ? err.message : "Could not load pending approvals."); }
   };
 
-  useEffect(() => { void refreshApprovals(); }, []);
+  useEffect(() => { void refreshApprovals(); void refreshRuns(); }, []);
 
   const approveAndExecute = async (id: string) => {
     try {
@@ -100,6 +107,7 @@ export function ChatPage({ snapshot, onNavigate, onProbeOllama }: ChatPageProps)
       });
       if (!result) throw new Error("Agent returned no result.");
       await refreshApprovals();
+      await refreshRuns();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Agent run failed.");
     } finally {
@@ -139,6 +147,12 @@ export function ChatPage({ snapshot, onNavigate, onProbeOllama }: ChatPageProps)
           </div>
         </div>
       </Card>
+
+      {recoverableRuns.length > 0 && <Card>
+        <h3 className="mb-2 text-xs font-semibold text-[#dce7e0]">Saved runs requiring attention</h3>
+        <p className="mb-3 text-[10px] text-[#82968c]">AURA persists paused plans so they remain visible after restart. A saved plan is not automatically resumed; review it and start a fresh run to avoid replaying completed actions.</p>
+        <div className="space-y-2">{recoverableRuns.map((run) => <div key={run.runId} className="rounded-lg border border-[#223029] bg-[#0b110e] p-3"><div className="flex flex-wrap items-center justify-between gap-2"><StatusBadge label={run.status.replaceAll("_", " ")} tone="amber" /><span className="font-mono text-[10px] text-[#6f8379]">{run.runId.slice(0, 8)}</span></div><p className="mt-2 text-xs text-[#cbd8d0]">{run.goal}</p><p className="mt-1 text-[10px] text-[#7f9489]">{run.result.plan.steps.length} planned step(s) · {run.result.stepResults.length} recorded result(s) · Updated {new Date(run.updatedAt).toLocaleString()}</p><button type="button" onClick={() => setPrompt(run.goal)} className="mt-2 rounded-md border border-[#2b4035] px-2.5 py-1 text-[10px] text-emerald-200">Reuse goal in a new run</button></div>)}</div>
+      </Card>}
 
       <Card>
         <div className="min-h-[320px] space-y-4">
