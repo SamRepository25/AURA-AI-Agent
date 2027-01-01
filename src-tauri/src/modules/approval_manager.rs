@@ -1,5 +1,3 @@
-use std::sync::{Arc, Barrier};
-
 use chrono::{Duration as ChronoDuration, Utc};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -228,7 +226,7 @@ fn load(conn:&rusqlite::Connection,id:&str)->AuraResult<Approval>{
 #[cfg(test)]
 mod tests{
     use super::*;
-    use std::{path::PathBuf,thread};
+    use std::{path::PathBuf,thread,sync::{Arc,Barrier}};
     fn db()->(Database,PathBuf){let p=std::env::temp_dir().join(format!("aura_approval_{}.db",uuid::Uuid::new_v4()));(Database::open_at(&p).unwrap(),p)}
     fn clean(p:&PathBuf){let _=std::fs::remove_file(p);let _=std::fs::remove_file(p.with_extension("db-wal"));let _=std::fs::remove_file(p.with_extension("db-shm"));}
     fn request()->NewApproval{NewApproval{task_id:None,conversation_id:None,run_id:"run-1".into(),step_index:0,tool_id:"files.organize".into(),arguments:serde_json::json!({"from":"a.txt","to":"archive/a.txt"}),reason:"Move selected file".into(),risk_level:ApprovalRisk::Destructive,expires_in_seconds:300}}
