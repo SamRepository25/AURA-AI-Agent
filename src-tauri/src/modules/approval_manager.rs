@@ -236,7 +236,10 @@ mod tests{
     fn explicit_approval_and_single_use_consumption(){
         let (db,p)=db();let a=ApprovalManager::create(&db,request()).unwrap();
         assert_eq!(a.status,ApprovalStatus::Pending);assert_eq!(a.args_sha256.len(),64);
+        assert_eq!(ApprovalManager::list_pending(&db,10).unwrap().len(),1);
+        assert!(ApprovalManager::list_pending(&db,0).is_err());
         assert_eq!(ApprovalManager::approve(&db,&a.id).unwrap().status,ApprovalStatus::Approved);
+        assert!(ApprovalManager::list_pending(&db,10).unwrap().is_empty());
         let done=ApprovalManager::consume(&db,&a.id,"files.organize",&serde_json::json!({"from":"a.txt","to":"archive/a.txt"})).unwrap();
         assert_eq!(done.status,ApprovalStatus::Executed);
         assert!(ApprovalManager::consume(&db,&a.id,"files.organize",&serde_json::json!({"from":"a.txt","to":"archive/a.txt"})).is_err());
