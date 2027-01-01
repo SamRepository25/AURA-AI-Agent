@@ -144,7 +144,7 @@ export function ResearchPage() {
             <button type="button" disabled={indexing || !rootId} onClick={() => void refreshIndex()} className="ml-2 rounded-lg border border-[#2b4035] px-4 py-2 text-xs font-medium text-emerald-200 disabled:opacity-50">{indexing ? "Indexing…" : "Refresh metadata index"}</button>
             <div className="mt-3 rounded-lg border border-[#223029] bg-[#0b110e] p-3">
               <h3 className="text-xs font-semibold text-[#e6ece9]">Preview-first file operations</h3>
-              <p className="mt-1 text-[10px] text-[#82968c]">Single-file copy, move, or rename inside a writable authorised folder. The destination folder must already exist; destructive execution requires explicit approval.</p>
+              <p className="mt-1 text-[10px] text-[#82968c]">Single-file copy, move, or rename inside a writable authorised folder. The destination folder must already exist; enable Organise Files in Tools first, then explicitly approve each mutation.</p>
               <div className="mt-2 grid gap-2 md:grid-cols-3">
                 <select aria-label="File operation" value={fileOperation} onChange={(event) => setFileOperation(event.target.value as FileOperationPreview["operation"])} className="rounded-lg border border-[#26352d] bg-[#0a0f0d] px-2 py-2 text-xs text-[#e6ece9]"><option value="copy">Copy</option><option value="move">Move</option><option value="rename">Rename</option></select>
                 <input aria-label="Source relative path" value={operationSource} onChange={(event) => setOperationSource(event.target.value)} placeholder="source/report.txt" className="rounded-lg border border-[#26352d] bg-[#0a0f0d] px-2 py-2 text-xs text-[#e6ece9]" />
