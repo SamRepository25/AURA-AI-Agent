@@ -56,6 +56,8 @@ pub fn run() {
             commands::search_authorized_content,
             commands::refresh_authorized_file_index,
             commands::extract_authorized_document,
+            commands::preview_file_operation,
+            commands::execute_approved_file_operation,
         ])
         .run(tauri::generate_context!())
         .expect("error while running AURA Tauri application");
