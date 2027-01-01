@@ -146,6 +146,20 @@ impl ApprovalManager {
         let id=valid_id(id)?;db.with_conn(|conn|load(conn,id))
     }
 
+    pub fn list_pending(db:&Database,limit:usize)->AuraResult<Vec<Approval>>{
+        if !(1..=100).contains(&limit){return Err(AuraError::Validation("Approval list limit must be between 1 and 100.".into()));}
+        db.with_conn(|conn|{
+            let now=Utc::now().to_rfc3339();
+            let mut stmt=conn.prepare(
+                "SELECT id FROM approvals WHERE status='pending' AND expires_at>?1 ORDER BY created_at ASC LIMIT ?2"
+            )?;
+            let ids=stmt.query_map(params![now,limit as i64],|r|r.get::<_,String>(0))?
+                .collect::<Result<Vec<_>,_>>()?;
+            drop(stmt);
+            ids.iter().map(|id|load(conn,id)).collect()
+        })
+    }
+
     pub fn expire_pending(db:&Database)->AuraResult<usize>{
         let now=Utc::now().to_rfc3339();
         db.with_conn(|conn|conn.execute(
@@ -185,7 +199,7 @@ fn valid_tool(value:&str)->AuraResult<String>{
 }
 fn valid_id(value:&str)->AuraResult<&str>{
     let v=value.trim();
-    if v.is_empty()||v.len()>128||v.chars().any(char::is_control){return Err(AuraError::Validation("Invalid approval identifier.".into()));}
+    if uuid::Uuid::parse_str(v).is_err(){return Err(AuraError::Validation("Invalid approval identifier.".into()));}
     Ok(v)
 }
 fn valid_optional_id(value:Option<&str>)->AuraResult<()>{
@@ -259,6 +273,15 @@ mod tests{
         barrier.wait();let mut wins=0;for worker in workers{if worker.join().unwrap(){wins+=1;}}
         assert_eq!(wins,1);assert_eq!(ApprovalManager::get(&shared,&a.id).unwrap().status,ApprovalStatus::Executed);
         drop(shared);clean(&p);
+    }
+    #[test]
+    fn rejects_malformed_ids_and_corrupt_stored_hashes(){
+        let (db,p)=db();
+        assert!(ApprovalManager::get(&db,"not-a-uuid").is_err());
+        let a=ApprovalManager::create(&db,request()).unwrap();
+        db.with_conn(|c|{c.execute("UPDATE approvals SET args_sha256=?1 WHERE id=?2",params!["z".repeat(64),a.id])?;Ok(())}).unwrap();
+        assert!(ApprovalManager::get(&db,&a.id).is_err());
+        drop(db);clean(&p);
     }
     #[test]
     fn expiry_sweeper_is_idempotent(){
