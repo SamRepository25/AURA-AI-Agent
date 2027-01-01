@@ -1,6 +1,8 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type {
-  ActivityEntry,\n  AgentEvent,\n  AgentRunResult,
+  ActivityEntry,
+  AgentEvent,
+  AgentRunResult,
   PendingApproval,
   AppSettings,
   AuthorizedPath,
@@ -41,7 +43,13 @@ export const ipc = {
   listPendingApprovals: () => callBackend<PendingApproval[]>("list_pending_approvals"),
   approveToolRequest: (approvalId: string) => callBackend<PendingApproval>("approve_tool_request", { approvalId }),
   rejectToolRequest: (approvalId: string) => callBackend<PendingApproval>("reject_tool_request", { approvalId }),
-  executeApprovedTool: (approvalId: string) => callBackend<unknown>("execute_approved_tool", { approvalId }),\n  runAgent: (goal: string, onEvent: (event: AgentEvent) => void) => {\n    const channel = new Channel<AgentEvent>();\n    channel.onmessage = onEvent;\n    return callBackend<AgentRunResult>("run_agent", { goal, onEvent: channel });\n  },\n  cancelAgentRun: (runId: string) => callBackend<boolean>("cancel_agent_run", { runId }),
+  executeApprovedTool: (approvalId: string) => callBackend<unknown>("execute_approved_tool", { approvalId }),
+  runAgent: (goal: string, onEvent: (event: AgentEvent) => void) => {
+    const channel = new Channel<AgentEvent>();
+    channel.onmessage = onEvent;
+    return callBackend<AgentRunResult>("run_agent", { goal, onEvent: channel });
+  },
+  cancelAgentRun: (runId: string) => callBackend<boolean>("cancel_agent_run", { runId }),
   getDashboardSnapshot: () => callBackend<DashboardSnapshot>("get_dashboard_snapshot"),
   checkOllamaStatus: (endpoint?: string) =>
     callBackend<OllamaStatus>("check_ollama_status", { endpoint }),
