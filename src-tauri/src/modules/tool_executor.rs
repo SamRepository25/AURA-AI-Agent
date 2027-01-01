@@ -38,6 +38,19 @@ pub struct ToolExecutionResult {
 pub struct ToolExecutor;
 
 impl ToolExecutor {
+    /// Validate a model-proposed tool call without executing it. This is the
+    /// shared allow-list and argument-schema boundary used by Planner.
+    pub fn validate_proposed_call(tool_id: &str, arguments: &Value) -> AuraResult<()> {
+        validate_tool_id(tool_id)?;
+        if !arguments.is_object() {
+            return Err(AuraError::InvalidPlan(
+                "Tool arguments must be a JSON object.".into(),
+            ));
+        }
+        let action = validate_action(tool_id, arguments)?;
+        validate_action_arguments(tool_id, &action, arguments)
+    }
+
     pub fn execute(
         db: &Database,
         mode: AutonomyMode,
