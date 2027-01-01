@@ -36,7 +36,7 @@ pub struct ConversationStore;
 impl ConversationStore {
     pub fn create(db: &Database, title: &str, model_name: Option<&str>, autonomy_mode: &str) -> AuraResult<Conversation> {
         let title = title.trim();
-        if title.is_empty() || title.len() > MAX_TITLE_BYTES {
+        if title.is_empty() || title.len() > MAX_TITLE_BYTES || title.chars().any(char::is_control) {
             return Err(AuraError::Validation("Conversation title must contain 1–200 bytes.".into()));
         }
         let mode = autonomy_mode.trim().to_ascii_uppercase();
@@ -44,7 +44,7 @@ impl ConversationStore {
             return Err(AuraError::Validation("Invalid autonomy mode.".into()));
         }
         let model = model_name.map(str::trim).filter(|value| !value.is_empty());
-        if model.is_some_and(|value| value.len() > 256) {
+        if model.is_some_and(|value| value.len() > 256 || value.chars().any(char::is_control)) {
             return Err(AuraError::Validation("Model name is too long.".into()));
         }
         let now = Utc::now().to_rfc3339();
