@@ -11,7 +11,7 @@
   <img alt="Frontend" src="https://img.shields.io/badge/frontend-React%2019%20%7C%20TypeScript-3178C6?logo=typescript&logoColor=white" />
   <img alt="Backend" src="https://img.shields.io/badge/backend-Rust-000000?logo=rust&logoColor=white" />
   <img alt="Inference" src="https://img.shields.io/badge/inference-local%20Ollama-white?logo=ollama&logoColor=black" />
-  <img alt="License" src="https://img.shields.io/badge/license-not%20specified-lightgrey" />
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" /></a>
 </p>
 
 AURA is a **local-first desktop AI agent** designed to help with everyday computer and productivity tasks while keeping inference, application data, and tool execution on the user's Windows machine.
