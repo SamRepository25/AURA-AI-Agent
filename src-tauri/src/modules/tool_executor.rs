@@ -1,5 +1,3 @@
-use std::str::FromStr;
-
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -61,16 +59,10 @@ impl ToolExecutor {
             .find(|item| item.id == tool_id)
             .ok_or_else(|| AuraError::NotFound("Tool is not registered.".into()))?;
 
+        validate_action_arguments(tool_id, &action, arguments)?;
         let risk = action_risk(tool_id, &action)?;
-        // Read-only operations use their action-level policy rather than the
-        // stricter defaults of a tool that also supports local mutations.
-        let read_only = risk == RiskLevel::ReadOnly;
-        let requires_approval = !read_only && entry.requires_approval;
-        let max_autonomy_mode = if read_only {
-            AutonomyMode::Autonomous
-        } else {
-            entry.max_autonomy_mode
-        };
+        let requires_approval = entry.requires_approval;
+        let max_autonomy_mode = entry.max_autonomy_mode;
         let decision = PermissionEngine::evaluate(
             mode,
             emergency_stop,
@@ -200,6 +192,45 @@ fn validate_action(tool_id: &str, args: &Value) -> AuraResult<String> {
         ));
     }
     Ok(action)
+}
+
+fn validate_action_arguments(tool_id: &str, action: &str, args: &Value) -> AuraResult<()> {
+    match (tool_id, action) {
+        ("system.info", _) | ("system.disk_usage", _) | ("tasks.manage", "list")
+        | ("memory.manage", "list") => Ok(()),
+        ("tasks.manage", "create") => {
+            let title = required_string(args, "title")?;
+            if title.len() > 160 {
+                return Err(AuraError::InvalidPlan("Task title exceeds 160 characters.".into()));
+            }
+            if let Some(description) = args.get("description") {
+                let description = description.as_str().ok_or_else(|| {
+                    AuraError::InvalidPlan("Task description must be a string.".into())
+                })?;
+                if description.len() > 4000 {
+                    return Err(AuraError::InvalidPlan("Task description exceeds 4000 characters.".into()));
+                }
+            }
+            let mode = args.get("autonomyMode").and_then(Value::as_str).unwrap_or("ASK");
+            mode.parse::<AutonomyMode>()?;
+            Ok(())
+        }
+        ("tasks.manage", "update_status") => {
+            required_string(args, "id")?;
+            let status = required_string(args, "status")?.to_ascii_lowercase();
+            if !["pending", "awaiting_approval", "running", "completed", "failed", "cancelled"]
+                .contains(&status.as_str())
+            {
+                return Err(AuraError::InvalidPlan("Unsupported task status.".into()));
+            }
+            Ok(())
+        }
+        ("tasks.manage", "delete") => {
+            required_string(args, "id")?;
+            Ok(())
+        }
+        _ => Err(AuraError::InvalidPlan("Unsupported tool action.".into())),
+    }
 }
 
 fn action_risk(tool_id: &str, action: &str) -> AuraResult<RiskLevel> {
