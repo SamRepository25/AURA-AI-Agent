@@ -199,7 +199,7 @@ impl AgentCore {
         }
 
         let mut step_results = Vec::new();
-        for step in &plan.steps {
+        for step in plan.steps.clone() {
             if emergency_stop.load(Ordering::SeqCst) {
                 return Ok(AgentRunResult {
                     run_id: run_id.to_owned(),
