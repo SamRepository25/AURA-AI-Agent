@@ -13,6 +13,8 @@ const MAX_SEARCH_RESULTS: usize = 500;
 const MAX_SEARCH_DEPTH: usize = 16;
 const MAX_SEARCH_DURATION: Duration = Duration::from_secs(5);
 const MAX_QUERY_BYTES: usize = 256;
+const MAX_TEXT_FILE_BYTES: u64 = 1_048_576;
+const MAX_CONTENT_SCAN_BYTES: u64 = 16 * 1_048_576;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -31,6 +33,28 @@ pub struct FileSearchResult {
     pub relative_path: String,
     pub size_bytes: u64,
     pub modified_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileContentMatch {
+    pub name: String,
+    pub relative_path: String,
+    pub snippet: String,
+    pub size_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileContentSearchResponse {
+    pub root_id: String,
+    pub root_label: String,
+    pub query: String,
+    pub results: Vec<FileContentMatch>,
+    pub scanned_files: usize,
+    pub skipped_oversized: usize,
+    pub truncated: bool,
+    pub elapsed_ms: u64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -129,6 +153,98 @@ impl FileIntelligence {
             let changed = conn.execute("DELETE FROM authorized_paths WHERE id = ?1", [id])?;
             if changed == 0 { return Err(AuraError::NotFound("Authorised directory not found.".into())); }
             Ok(())
+        })
+    }
+
+    /// Search supported plain-text files in one authorised root with strict per-file and total-byte limits.
+    /// Extracted text is returned only as a short untrusted snippet, never interpreted as instructions.
+    pub fn search_text(
+        db: &Database, root_id: &str, query: &str, max_results: usize,
+    ) -> AuraResult<FileContentSearchResponse> {
+        if Uuid::parse_str(root_id).is_err() {
+            return Err(AuraError::Validation("Invalid authorised directory identifier.".into()));
+        }
+        let query = query.trim();
+        if query.is_empty() || query.len() > MAX_QUERY_BYTES || query.chars().any(char::is_control) {
+            return Err(AuraError::Validation("Search query must contain 1–256 printable bytes.".into()));
+        }
+        if !(1..=100).contains(&max_results) {
+            return Err(AuraError::Validation("Content search result limit must be between 1 and 100.".into()));
+        }
+        let authorized = db.with_conn(|conn| {
+            conn.query_row("SELECT path, label FROM authorized_paths WHERE id = ?1", [root_id],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+                .map_err(|_| AuraError::NotFound("Authorised directory not found.".into()))
+        })?;
+        let root = PathBuf::from(&authorized.0).canonicalize()
+            .map_err(|_| AuraError::PermissionDenied("Authorised directory is no longer accessible.".into()))?;
+        if !root.is_dir() { return Err(AuraError::PermissionDenied("Authorised path is no longer a directory.".into())); }
+
+        let allowed = ["txt", "md", "markdown", "csv", "json", "log", "yaml", "yml", "toml"];
+        let started = Instant::now();
+        let needle = query.to_lowercase();
+        let mut stack = vec![(root.clone(), 0usize)];
+        let mut results = Vec::new();
+        let mut scanned_files = 0usize;
+        let mut skipped_oversized = 0usize;
+        let mut total_bytes = 0u64;
+        let mut visited = 0usize;
+        let mut truncated = false;
+
+        while let Some((directory, depth)) = stack.pop() {
+            if started.elapsed() >= MAX_SEARCH_DURATION || results.len() >= max_results || visited >= 5_000 || total_bytes >= MAX_CONTENT_SCAN_BYTES {
+                truncated = true; break;
+            }
+            let Ok(entries) = std::fs::read_dir(&directory) else { continue; };
+            for entry in entries {
+                if started.elapsed() >= MAX_SEARCH_DURATION || results.len() >= max_results || visited >= 5_000 || total_bytes >= MAX_CONTENT_SCAN_BYTES {
+                    truncated = true; break;
+                }
+                let Ok(entry) = entry else { continue; };
+                visited += 1;
+                let name = entry.file_name().to_string_lossy().to_string();
+                if name.starts_with('.') { continue; }
+                let Ok(kind) = entry.file_type() else { continue; };
+                if kind.is_symlink() { continue; }
+                let path = entry.path();
+                let Ok(canonical) = path.canonicalize() else { continue; };
+                if !canonical.starts_with(&root) { continue; }
+                if kind.is_dir() {
+                    if depth < MAX_SEARCH_DEPTH { stack.push((canonical, depth + 1)); }
+                    continue;
+                }
+                if !kind.is_file() { continue; }
+                let ext = path.extension().and_then(|v| v.to_str()).unwrap_or("").to_ascii_lowercase();
+                if !allowed.contains(&ext.as_str()) { continue; }
+                let Ok(metadata) = std::fs::metadata(&canonical) else { continue; };
+                if metadata.len() > MAX_TEXT_FILE_BYTES {
+                    skipped_oversized += 1; continue;
+                }
+                if total_bytes.saturating_add(metadata.len()) > MAX_CONTENT_SCAN_BYTES {
+                    truncated = true; break;
+                }
+                let Ok(bytes) = std::fs::read(&canonical) else { continue; };
+                total_bytes = total_bytes.saturating_add(bytes.len() as u64);
+                scanned_files += 1;
+                let Ok(text) = std::str::from_utf8(&bytes) else { continue; };
+                let lower = text.to_lowercase();
+                if let Some(position) = lower.find(&needle) {
+                    let start = position.saturating_sub(120);
+                    let end = (position + query.len() + 180).min(text.len());
+                    let start = (0..=start).rev().find(|i| text.is_char_boundary(*i)).unwrap_or(0);
+                    let end = (end..=text.len()).find(|i| text.is_char_boundary(*i)).unwrap_or(text.len());
+                    let relative_path = match canonical.strip_prefix(&root) { Ok(p) => p.to_string_lossy().to_string(), Err(_) => continue };
+                    results.push(FileContentMatch {
+                        name, relative_path, snippet: text[start..end].replace('\0', "�"), size_bytes: metadata.len(),
+                    });
+                }
+            }
+        }
+        results.sort_by(|a, b| a.relative_path.to_lowercase().cmp(&b.relative_path.to_lowercase()));
+        Ok(FileContentSearchResponse {
+            root_id: root_id.to_owned(), root_label: authorized.1, query: query.to_owned(), results,
+            scanned_files, skipped_oversized, truncated,
+            elapsed_ms: started.elapsed().as_millis().min(u64::MAX as u128) as u64,
         })
     }
 
