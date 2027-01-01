@@ -1,6 +1,6 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Bot, Cpu, MessageSquare, Send, Square, Terminal } from "lucide-react";
-import type { AgentEvent, AgentRunResult, DashboardSnapshot, NavSection } from "../types/domain";
+import type { AgentEvent, AgentRunResult, DashboardSnapshot, NavSection, PendingApproval } from "../types/domain";
 import { StatusBadge } from "../components/layout/StatusBadge";
 import { Card } from "../components/ui/Card";
 import { ipc, isTauriRuntime } from "../services/ipc";
@@ -26,7 +26,30 @@ export function ChatPage({ snapshot, onNavigate, onProbeOllama }: ChatPageProps)
   const [running, setRunning] = useState(false);
   const [runId, setRunId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [approvals, setApprovals] = useState<PendingApproval[]>([]);
   const activeRun = useRef<string | null>(null);
+
+  const refreshApprovals = async () => {
+    if (!isTauriRuntime()) return;
+    try { setApprovals(await ipc.listPendingApprovals()); }
+    catch (err) { setError(err instanceof Error ? err.message : "Could not load pending approvals."); }
+  };
+
+  useEffect(() => { void refreshApprovals(); }, []);
+
+  const approveAndExecute = async (id: string) => {
+    try {
+      await ipc.approveToolRequest(id);
+      const result = await ipc.executeApprovedTool(id);
+      setApprovals((items) => items.filter((item) => item.id !== id));
+      setMessages((items) => [...items, { id: crypto.randomUUID(), role: "assistant", content: "Approved tool execution finished. Result: " + JSON.stringify(result) }]);
+    } catch (err) { setError(err instanceof Error ? err.message : "Approved tool execution failed."); }
+  };
+
+  const rejectApproval = async (id: string) => {
+    try { await ipc.rejectToolRequest(id); setApprovals((items) => items.filter((item) => item.id !== id)); }
+    catch (err) { setError(err instanceof Error ? err.message : "Could not reject approval."); }
+  };
 
   const send = async () => {
     const goal = prompt.trim();
@@ -63,6 +86,7 @@ export function ChatPage({ snapshot, onNavigate, onProbeOllama }: ChatPageProps)
         }
       });
       if (!result) throw new Error("Agent returned no result.");
+      await refreshApprovals();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Agent run failed.");
     } finally {
@@ -143,6 +167,7 @@ export function ChatPage({ snapshot, onNavigate, onProbeOllama }: ChatPageProps)
             </div>
           )}
         </div>
+        {approvals.length > 0 && <section className="mt-4 rounded-lg border border-amber-500/25 bg-amber-500/5 p-3"><h3 className="mb-2 text-xs font-semibold text-amber-200">Pending tool approvals</h3><div className="space-y-2">{approvals.map((item) => <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#29372f] bg-[#0b110e] p-2"><div className="min-w-0"><div className="text-xs font-medium text-[#dce7e0]">{item.tool_id}</div><p className="text-[11px] text-[#8ea198]">{item.reason} · {item.risk_level}</p></div><div className="flex gap-2"><button type="button" onClick={() => void approveAndExecute(item.id)} className="rounded-md bg-emerald-500 px-2.5 py-1.5 text-[11px] font-semibold text-[#07100b]">Approve &amp; Execute</button><button type="button" onClick={() => void rejectApproval(item.id)} className="rounded-md border border-red-500/30 px-2.5 py-1.5 text-[11px] text-red-200">Reject</button></div></div>)}</div></section>}
         {error && <div role="alert" className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-200">{error}</div>}
         <form className="mt-4 flex gap-2 border-t border-[#1b2721] pt-4" onSubmit={(event) => { event.preventDefault(); void send(); }}>
           <textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} disabled={running} maxLength={4000} rows={2} placeholder="Ask AURA to inspect your system or manage a task…" className="min-h-11 flex-1 resize-y rounded-lg border border-[#26352d] bg-[#0a0f0c] px-3 py-2 text-sm text-[#e5eee8] outline-none placeholder:text-[#63766b] focus:border-emerald-500/50 disabled:opacity-50" />
