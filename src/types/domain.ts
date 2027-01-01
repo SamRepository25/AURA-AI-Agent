@@ -210,3 +210,11 @@ export interface FileContentSearchResponse {
   truncated: boolean;
   elapsedMs: number;
 }
+
+export interface FileIndexSummary {
+  rootId: string;
+  indexedFiles: number;
+  removedStale: number;
+  truncated: boolean;
+  elapsedMs: number;
+}
