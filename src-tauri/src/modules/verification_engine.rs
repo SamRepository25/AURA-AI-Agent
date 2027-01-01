@@ -35,9 +35,9 @@ impl VerificationEngine {
         let mut checks = Vec::new();
         let verified = match (tool_id, action) {
             ("system.info", _) => {
-                let valid = output.get("os").and_then(Value::as_str).is_some_and(|v| !v.is_empty())
-                    && output.get("arch").and_then(Value::as_str).is_some_and(|v| !v.is_empty())
-                    && output.get("family").and_then(Value::as_str).is_some_and(|v| !v.is_empty());
+                let valid = output.get("os").and_then(Value::as_str) == Some(std::env::consts::OS)
+                    && output.get("arch").and_then(Value::as_str) == Some(std::env::consts::ARCH)
+                    && output.get("family").and_then(Value::as_str) == Some(std::env::consts::FAMILY);
                 checks.push("OS, architecture, and platform family fields are present.".into());
                 valid
             }
@@ -58,13 +58,13 @@ impl VerificationEngine {
             }
             ("tasks.manage", "list") => {
                 let current = TaskEngine::list(db)?;
+                let expected = current.iter().take(200).map(|task| task.id.as_str()).collect::<Vec<_>>();
                 let listed = output.get("tasks").and_then(Value::as_array);
                 let valid = listed.is_some_and(|items| {
-                    items.iter().all(|item| {
-                        item.get("id").and_then(Value::as_str).is_some_and(|id| {
-                            current.iter().any(|task| task.id == id)
-                        })
-                    })
+                    let returned = items.iter()
+                        .filter_map(|item| item.get("id").and_then(Value::as_str))
+                        .collect::<Vec<_>>();
+                    returned == expected
                 });
                 checks.push("Every returned task ID exists in the current SQLite task store.".into());
                 valid
@@ -94,15 +94,18 @@ impl VerificationEngine {
                 valid
             }
             ("memory.manage", "list") => {
-                let current = MemoryManager::list(db)?.into_iter().filter(|memory| memory.approved).collect::<Vec<_>>();
+                let current = MemoryManager::list(db)?
+                    .into_iter()
+                    .filter(|memory| memory.approved)
+                    .take(200)
+                    .map(|memory| memory.id)
+                    .collect::<Vec<_>>();
                 let listed = output.get("memories").and_then(Value::as_array);
                 let valid = listed.is_some_and(|items| {
-                    items.len() <= 200
-                        && items.iter().all(|item| {
-                            item.get("id").and_then(Value::as_str).is_some_and(|id| {
-                                current.iter().any(|memory| memory.id == id)
-                            })
-                        })
+                    let returned = items.iter()
+                        .filter_map(|item| item.get("id").and_then(Value::as_str))
+                        .collect::<Vec<_>>();
+                    returned == current.iter().map(String::as_str).collect::<Vec<_>>()
                 });
                 checks.push("Returned memory IDs match the current SQLite memory store.".into());
                 valid
