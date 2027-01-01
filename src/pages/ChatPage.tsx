@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Bot, Cpu, MessageSquare, Send, Square, Terminal } from "lucide-react";
+import { Bot, Cpu, Send, Square, Terminal } from "lucide-react";
 import type { AgentEvent, AgentRunResult, DashboardSnapshot, NavSection, PendingApproval } from "../types/domain";
 import { StatusBadge } from "../components/layout/StatusBadge";
 import { Card } from "../components/ui/Card";
