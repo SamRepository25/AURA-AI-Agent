@@ -58,7 +58,7 @@ impl DocumentExtractor {
             return Err(AuraError::Validation("Document exceeds the 8 MiB extraction limit.".into()));
         }
         let extension = canonical.extension().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase();
-        let mut file = std::fs::File::open(&canonical)?;
+        let file = std::fs::File::open(&canonical)?;
         let mut bytes = Vec::with_capacity(metadata.len() as usize);
         file.take(MAX_DOCUMENT_BYTES + 1).read_to_end(&mut bytes)?;
         if bytes.len() as u64 > MAX_DOCUMENT_BYTES {
