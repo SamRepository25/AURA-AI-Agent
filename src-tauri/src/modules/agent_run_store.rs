@@ -144,3 +144,54 @@ fn status_name(result: &AgentRunResult) -> &'static str {
         crate::modules::agent_core::AgentRunStatus::Failed => "failed",
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::modules::agent_core::{AgentRunStatus, AgentRunResult};
+    use crate::modules::planner::ExecutionPlan;
+    use std::path::PathBuf;
+
+    fn fixture(status: AgentRunStatus) -> (Database, PathBuf, AgentRunResult) {
+        let path = std::env::temp_dir().join(format!("aura_run_store_{}.db", uuid::Uuid::new_v4()));
+        let db = Database::open_at(&path).unwrap();
+        let result = AgentRunResult {
+            run_id: uuid::Uuid::new_v4().to_string(),
+            status,
+            plan: ExecutionPlan { goal: "Inspect system".into(), steps: Vec::new(), rationale: "Read-only".into() },
+            step_results: Vec::new(),
+            summary: "Persisted test run".into(),
+        };
+        (db, path, result)
+    }
+
+    fn cleanup(path: &PathBuf) {
+        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_file(path.with_extension("db-wal"));
+        let _ = std::fs::remove_file(path.with_extension("db-shm"));
+    }
+
+    #[test]
+    fn persists_and_reloads_run_snapshot() {
+        let (db, path, result) = fixture(AgentRunStatus::AwaitingApproval);
+        AgentRunStore::save(&db, "Inspect system", "qwen3:4b", AutonomyMode::Assist, &result).unwrap();
+        let stored = AgentRunStore::get(&db, &result.run_id).unwrap();
+        assert_eq!(stored.result.run_id, result.run_id);
+        assert_eq!(stored.status, "awaiting_approval");
+        assert_eq!(AgentRunStore::list_recoverable(&db, 10).unwrap().len(), 1);
+        drop(db);
+        cleanup(&path);
+    }
+
+    #[test]
+    fn resume_approval_claim_is_single_use() {
+        let (db, path, result) = fixture(AgentRunStatus::AwaitingApproval);
+        AgentRunStore::save(&db, "Inspect system", "qwen3:4b", AutonomyMode::Assist, &result).unwrap();
+        let approval_id = uuid::Uuid::new_v4().to_string();
+        AgentRunStore::claim_resume(&db, &result.run_id, &approval_id).unwrap();
+        assert!(AgentRunStore::claim_resume(&db, &result.run_id, &approval_id).is_err());
+        drop(db);
+        cleanup(&path);
+    }
+}
