@@ -34,14 +34,14 @@ impl VerificationEngine {
     ) -> AuraResult<VerificationReport> {
         let mut checks = Vec::new();
         let verified = match (tool_id, action) {
-            ("system.info", _) => {
+            ("system.info", "run") => {
                 let valid = output.get("os").and_then(Value::as_str) == Some(std::env::consts::OS)
                     && output.get("arch").and_then(Value::as_str) == Some(std::env::consts::ARCH)
                     && output.get("family").and_then(Value::as_str) == Some(std::env::consts::FAMILY);
                 checks.push("OS, architecture, and platform family fields are present.".into());
                 valid
             }
-            ("system.disk_usage", _) => {
+            ("system.disk_usage", "run") => {
                 let drives = output.get("drives").and_then(Value::as_array);
                 let valid = drives.is_some_and(|items| {
                     !items.is_empty()
@@ -49,8 +49,8 @@ impl VerificationEngine {
                             let total = drive.get("totalBytes").and_then(Value::as_u64).unwrap_or(0);
                             let free = drive.get("freeBytes").and_then(Value::as_u64).unwrap_or(u64::MAX);
                             let available = drive.get("availableBytes").and_then(Value::as_u64).unwrap_or(u64::MAX);
-                            drive.get("drive").and_then(Value::as_str).is_some_and(|s| !s.is_empty())
-                                && total > 0 && free <= total && available <= total
+                            drive.get("drive").and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty())
+                                && total > 0 && free <= total && available <= free
                         })
                 });
                 checks.push("Drive identifiers and capacity values are internally consistent.".into());
@@ -162,6 +162,16 @@ mod tests {
             &json!({"drives":[{"drive":"C:\\","totalBytes":10,"freeBytes":20,"availableBytes":20}]})
         ).unwrap();
         assert!(!invalid_disk.verified);
+        let inconsistent_available = VerificationEngine::verify(
+            &db, "system.disk_usage", "run",
+            &json!({"drives":[{"drive":"C:\\","totalBytes":100,"freeBytes":40,"availableBytes":50}]})
+        ).unwrap();
+        assert!(!inconsistent_available.verified);
+        let unsupported_action = VerificationEngine::verify(
+            &db, "system.info", "unexpected",
+            &json!({"os":std::env::consts::OS,"arch":std::env::consts::ARCH,"family":std::env::consts::FAMILY})
+        ).unwrap();
+        assert!(!unsupported_action.verified);
         drop(db);
         cleanup(&path);
     }

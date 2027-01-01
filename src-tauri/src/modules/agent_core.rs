@@ -318,7 +318,7 @@ impl AgentCore {
             if *cancel_rx.borrow() {
                 return Ok(AgentRunResult { run_id: run_id.to_owned(), status: AgentRunStatus::Cancelled, plan: plan.clone(), step_results, summary: "Resumed run was cancelled before the next step.".into() });
             }
-            match ToolExecutor::execute_for_run(db, mode, false, &step.tool_id, &step.arguments, run_id, step.index as u32) {
+            match ToolExecutor::execute_for_run(db, mode, emergency_stop.load(Ordering::SeqCst), &step.tool_id, &step.arguments, run_id, step.index as u32) {
                 Ok(result) if result.status == ExecutionStatus::ApprovalRequired => {
                     step_results.push(AgentStepResult { index: step.index, tool_id: step.tool_id.clone(), result: Some(result), error: None });
                     return Ok(AgentRunResult { run_id: run_id.to_owned(), status: AgentRunStatus::AwaitingApproval, plan: plan.clone(), step_results, summary: "Run paused again; another explicit approval is required.".into() });
@@ -345,5 +345,34 @@ mod tests {
         assert_eq!(status.state, "idle");
         assert!(status.active_modules.iter().any(|module| module.name == "Planner" && module.status == "implemented"));
         assert!(status.active_modules.iter().any(|module| module.name == "Cancellation Registry" && module.status == "implemented"));
+    }
+
+    #[test]
+    fn emergency_stop_blocks_resuming_before_any_remaining_step() {
+        let previous = AgentRunResult {
+            run_id: "run-1".into(),
+            status: AgentRunStatus::AwaitingApproval,
+            plan: ExecutionPlan {
+                goal: "Inspect system".into(),
+                steps: Vec::new(),
+                rationale: "Read-only inspection.".into(),
+            },
+            step_results: Vec::new(),
+            summary: "Paused for approval.".into(),
+        };
+        let path = std::env::temp_dir().join(format!("aura_stop_{}.db", uuid::Uuid::new_v4()));
+        let db = Database::open_at(&path).unwrap();
+        let emergency_stop = AtomicBool::new(true);
+        let (_sender, mut cancel_rx) = watch::channel(false);
+
+        let result = AgentCore::resume_after_approval(
+            &db, previous, 0, AutonomyMode::Assist, &emergency_stop, "run-1", &mut cancel_rx,
+        );
+
+        assert!(matches!(result, Err(crate::error::AuraError::EmergencyStop(_))));
+        drop(db);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("db-wal"));
+        let _ = std::fs::remove_file(path.with_extension("db-shm"));
     }
 }

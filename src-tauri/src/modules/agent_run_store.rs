@@ -200,4 +200,20 @@ mod tests {
         drop(db);
         cleanup(&path);
     }
+
+    #[test]
+    fn persists_terminal_failure_for_post_restart_diagnostics() {
+        let (db, path, mut result) = fixture(AgentRunStatus::Failed);
+        result.summary = "Local model returned an invalid execution plan.".into();
+        AgentRunStore::save(&db, "Inspect system", "qwen3:4b", AutonomyMode::Assist, &result).unwrap();
+
+        let stored = AgentRunStore::get(&db, &result.run_id).unwrap();
+        assert_eq!(stored.status, "failed");
+        assert_eq!(stored.result.status, AgentRunStatus::Failed);
+        assert_eq!(stored.result.summary, "Local model returned an invalid execution plan.");
+        assert!(AgentRunStore::list_recoverable(&db, 10).unwrap().is_empty());
+
+        drop(db);
+        cleanup(&path);
+    }
 }

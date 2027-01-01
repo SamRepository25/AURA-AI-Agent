@@ -103,4 +103,18 @@ mod tests {
         assert!(registry.finish(&a).unwrap());
         assert!(registry.finish(&b).unwrap());
     }
+
+    #[test]
+    fn unknown_cancel_is_safe_and_existing_run_cannot_be_registered_twice() {
+        let registry = CancellationRegistry::default();
+        assert!(!registry.cancel("missing-run").unwrap());
+
+        let run_id = uuid::Uuid::new_v4().to_string();
+        let _receiver = registry.register_existing(&run_id).unwrap();
+        assert!(registry.register_existing(&run_id).is_err());
+        assert!(registry.register_existing("not-a-uuid").is_err());
+        assert_eq!(registry.active_count().unwrap(), 1);
+        assert!(registry.finish(&run_id).unwrap());
+        assert_eq!(registry.active_count().unwrap(), 0);
+    }
 }

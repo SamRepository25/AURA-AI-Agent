@@ -2,7 +2,8 @@ use serde::Serialize;
 use tauri::{ipc::Channel, State};
 
 use crate::error::AuraError;
-use crate::modules::agent_core::{AgentCore, AgentRunResult};
+use crate::modules::agent_core::{AgentCore, AgentRunResult, AgentRunStatus};
+use crate::modules::planner::ExecutionPlan;
 use crate::modules::agent_run_store::{AgentRunStore, StoredAgentRun};
 use crate::modules::approval_manager::{Approval, ApprovalManager};
 use crate::modules::file_operations::FileOperationManager;
@@ -70,6 +71,30 @@ pub async fn run_agent(
         }
         Err(error) => {
             let message = error.to_string();
+            let status = match &error {
+                AuraError::EmergencyStop(_) => AgentRunStatus::Halted,
+                AuraError::Cancelled if state.is_emergency_stopped() => AgentRunStatus::Halted,
+                AuraError::Cancelled => AgentRunStatus::Cancelled,
+                _ => AgentRunStatus::Failed,
+            };
+            // Persist terminal outcomes so failed/cancelled runs remain
+            // inspectable after the application restarts.
+            let terminal_result = AgentRunResult {
+                run_id: run_id.clone(),
+                status,
+                plan: ExecutionPlan {
+                    goal: goal.clone(),
+                    steps: Vec::new(),
+                    rationale: "The run ended before a validated execution plan was available.".into(),
+                },
+                step_results: Vec::new(),
+                summary: format!("Run terminated before a validated plan was available: {message}"),
+            };
+            if let Err(persist_error) = AgentRunStore::save(&state.db, &goal, &model, mode, &terminal_result) {
+                let combined = format!("{message}; additionally failed to persist the run outcome: {persist_error}");
+                let _ = on_event.send(AgentEvent::Failed { message: combined.clone() });
+                return Err(combined);
+            }
             let _ = on_event.send(AgentEvent::Failed { message: message.clone() });
             Err(message)
         }
