@@ -20,6 +20,10 @@ import type {
   FileIndexSummary,
   ResourceSnapshot,
   StoredAgentRun,
+  Conversation,
+  StoredMessage,
+  ChatEvent,
+  ChatStreamResult,
 } from "../types/domain";
 import { parseIpcError } from "../types/validation";
 
@@ -48,6 +52,17 @@ async function callBackend<T>(cmd: string, args?: Record<string, unknown>): Prom
 }
 
 export const ipc = {
+  createConversation: () => callBackend<Conversation>("create_conversation"),
+  listConversations: (limit = 50, offset = 0) =>
+    callBackend<Conversation[]>("list_conversations", { limit, offset }),
+  getConversationHistory: (conversationId: string, limit = 100) =>
+    callBackend<StoredMessage[]>("get_conversation_history", { conversationId, limit }),
+  sendChatMessage: (conversationId: string, content: string, onEvent: (event: ChatEvent) => void) => {
+    const channel = new Channel<ChatEvent>();
+    channel.onmessage = onEvent;
+    return callBackend<ChatStreamResult>("send_chat_message", { conversationId, content, onEvent: channel });
+  },
+  cancelChatMessage: (runId: string) => callBackend<boolean>("cancel_chat_message", { runId }),
   listPendingApprovals: () => callBackend<PendingApproval[]>("list_pending_approvals"),
   approveToolRequest: (approvalId: string) => callBackend<PendingApproval>("approve_tool_request", { approvalId }),
   rejectToolRequest: (approvalId: string) => callBackend<PendingApproval>("reject_tool_request", { approvalId }),

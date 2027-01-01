@@ -10,8 +10,8 @@ use state::AppState;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let database = Database::open_default()
-        .expect("Failed to initialize local AURA SQLite database");
+    let database =
+        Database::open_default().expect("Failed to initialize local AURA SQLite database");
 
     let _ = ActivityLogger::record(
         &database,
@@ -26,6 +26,12 @@ pub fn run() {
         .manage(AppState::new(database))
         .invoke_handler(tauri::generate_handler![
             commands::agent::run_agent,
+            commands::chat::create_conversation,
+            commands::chat::list_conversations,
+            commands::chat::get_conversation,
+            commands::chat::get_conversation_history,
+            commands::chat::send_chat_message,
+            commands::chat::cancel_chat_message,
             commands::agent::cancel_agent_run,
             commands::agent::get_agent_mode,
             commands::agent::list_pending_approvals,

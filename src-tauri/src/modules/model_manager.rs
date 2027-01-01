@@ -1883,6 +1883,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn stream_chat_reports_missing_model_without_retry_or_download() {
+        let endpoint = spawn_mock_server(|mut stream| async move {
+            let _ = read_http_request(&mut stream).await;
+            let response =
+                "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            let _ = stream.write_all(response.as_bytes()).await;
+        })
+        .await;
+        let manager = ModelManager::new();
+        let (_sender, mut cancel_rx) = watch::channel(false);
+
+        let error = manager
+            .stream_chat(&endpoint, &valid_chat_request(), &mut cancel_rx, |_| {})
+            .await
+            .expect_err("missing model must be reported to the caller");
+
+        assert_eq!(error.code(), "NOT_FOUND");
+        assert!(error.to_string().contains("qwen3:4b"));
+        assert!(error.to_string().contains("local Ollama"));
+    }
+
+    #[tokio::test]
     async fn stream_chat_rejects_oversized_http_error_body() {
         let endpoint = spawn_mock_server(|mut stream| async move {
             let _ = read_http_request(&mut stream).await;

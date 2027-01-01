@@ -1,19 +1,24 @@
 pub mod agent;
+pub mod chat;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::error::AuraError;
 use crate::modules::activity_logger::{ActivityEntry, ActivityLogger};
 use crate::modules::agent_core::{AgentCore, AgentStatus};
-use crate::modules::file_intelligence::{AuthorizedPath, FileIntelligence};
 use crate::modules::document_extractor::{DocumentExtractor, DocumentText};
-use crate::modules::file_operations::{FileOperationManager, FileOperationPreview, FileOperationResult};
+use crate::modules::file_intelligence::{AuthorizedPath, FileIntelligence};
+use crate::modules::file_operations::{
+    FileOperationManager, FileOperationPreview, FileOperationResult,
+};
 use crate::modules::memory_manager::{MemoryManager, MemoryRecord};
 use crate::modules::model_manager::{ModelManager, OllamaStatus};
 use crate::modules::permission_engine::AutonomyMode;
 use crate::modules::task_engine::{TaskEngine, TaskRecord};
 use crate::modules::tool_manager::{ToolManager, ToolRegistryEntry};
-use crate::modules::windows_agent::{resource_snapshot, ResourceSnapshot, SystemSnapshot, WindowsAgent};
+use crate::modules::windows_agent::{
+    resource_snapshot, ResourceSnapshot, SystemSnapshot, WindowsAgent,
+};
 use crate::state::AppState;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -40,6 +45,16 @@ pub struct DashboardSnapshot {
     pub recent_activity: Vec<ActivityEntry>,
 }
 
+pub(super) fn read_chat_settings(state: &AppState) -> Result<(String, String), String> {
+    let endpoint = state
+        .get_setting("ollama_endpoint", "http://127.0.0.1:11434")
+        .map_err(String::from)?;
+    let model = state
+        .get_setting("selected_model", "")
+        .map_err(String::from)?;
+    Ok((endpoint, model))
+}
+
 fn read_settings(state: &AppState) -> Result<AppSettings, String> {
     let autonomy_mode = state.active_autonomy_mode();
     let ollama_endpoint = state
@@ -63,9 +78,14 @@ fn read_settings(state: &AppState) -> Result<AppSettings, String> {
 }
 
 #[tauri::command]
-pub async fn get_dashboard_snapshot(state: State<'_, AppState>) -> Result<DashboardSnapshot, String> {
+pub async fn get_dashboard_snapshot(
+    state: State<'_, AppState>,
+) -> Result<DashboardSnapshot, String> {
     let settings = read_settings(&state)?;
-    let ollama = state.model_manager.check_status(&settings.ollama_endpoint).await;
+    let ollama = state
+        .model_manager
+        .check_status(&settings.ollama_endpoint)
+        .await;
     let agent = AgentCore::status(settings.autonomy_mode, state.is_emergency_stopped());
 
     let data_dir = state
@@ -79,7 +99,12 @@ pub async fn get_dashboard_snapshot(state: State<'_, AppState>) -> Result<Dashbo
     let tasks = TaskEngine::list(&state.db).map_err(String::from)?;
     let active_tasks_count = tasks
         .iter()
-        .filter(|t| matches!(t.status.as_str(), "pending" | "running" | "awaiting_approval"))
+        .filter(|t| {
+            matches!(
+                t.status.as_str(),
+                "pending" | "running" | "awaiting_approval"
+            )
+        })
         .count();
     let pending_approvals_count = tasks
         .iter()
@@ -137,7 +162,8 @@ pub fn update_settings(
     confirm_destructive: bool,
     state: State<'_, AppState>,
 ) -> Result<AppSettings, String> {
-    let validated_url = ModelManager::validate_local_endpoint(&ollama_endpoint).map_err(String::from)?;
+    let validated_url =
+        ModelManager::validate_local_endpoint(&ollama_endpoint).map_err(String::from)?;
 
     state
         .set_setting("autonomy_mode", autonomy_mode.as_str())
@@ -199,7 +225,10 @@ pub fn set_emergency_stop(active: bool, state: State<'_, AppState>) -> Result<bo
 }
 
 #[tauri::command]
-pub fn list_activity(limit: Option<usize>, state: State<'_, AppState>) -> Result<Vec<ActivityEntry>, String> {
+pub fn list_activity(
+    limit: Option<usize>,
+    state: State<'_, AppState>,
+) -> Result<Vec<ActivityEntry>, String> {
     ActivityLogger::list_recent(&state.db, limit.unwrap_or(50)).map_err(String::from)
 }
 
@@ -242,7 +271,10 @@ pub fn update_memory(
         "memory.updated",
         "info",
         "success",
-        &format!("Updated memory {} (approved={}).", record.id, record.approved),
+        &format!(
+            "Updated memory {} (approved={}).",
+            record.id, record.approved
+        ),
     );
     Ok(record)
 }
@@ -337,8 +369,14 @@ pub fn update_tool_permission(
         .into());
     }
 
-    ToolManager::update_permission(&state.db, &tool_id, enabled, requires_approval, max_autonomy_mode)
-        .map_err(String::from)?;
+    ToolManager::update_permission(
+        &state.db,
+        &tool_id,
+        enabled,
+        requires_approval,
+        max_autonomy_mode,
+    )
+    .map_err(String::from)?;
 
     let _ = ActivityLogger::record(
         &state.db,
@@ -367,8 +405,8 @@ pub fn add_authorized_path(
     read_only: bool,
     state: State<'_, AppState>,
 ) -> Result<AuthorizedPath, String> {
-    let record =
-        FileIntelligence::add_authorized_path(&state.db, &path, &label, read_only).map_err(String::from)?;
+    let record = FileIntelligence::add_authorized_path(&state.db, &path, &label, read_only)
+        .map_err(String::from)?;
     let _ = ActivityLogger::record(
         &state.db,
         "File Intelligence",
@@ -406,7 +444,10 @@ pub fn refresh_authorized_file_index(
         "files.index_refreshed",
         "info",
         "success",
-        &format!("Metadata index for authorised root {} contains {} file(s); stale entries removed: {}.", root_id, summary.indexed_files, summary.removed_stale),
+        &format!(
+            "Metadata index for authorised root {} contains {} file(s); stale entries removed: {}.",
+            root_id, summary.indexed_files, summary.removed_stale
+        ),
     );
     Ok(summary)
 }
@@ -418,15 +459,21 @@ pub fn search_authorized_content(
     max_results: Option<usize>,
     state: State<'_, AppState>,
 ) -> Result<crate::modules::file_intelligence::FileContentSearchResponse, String> {
-    let result = FileIntelligence::search_text(&state.db, &root_id, &query, max_results.unwrap_or(50))
-        .map_err(String::from)?;
+    let result =
+        FileIntelligence::search_text(&state.db, &root_id, &query, max_results.unwrap_or(50))
+            .map_err(String::from)?;
     let _ = ActivityLogger::record(
         &state.db,
         "File Intelligence",
         "files.search_content",
         "info",
         "success",
-        &format!("Text search in authorised root {} returned {} result(s); {} text file(s) scanned.", root_id, result.results.len(), result.scanned_files),
+        &format!(
+            "Text search in authorised root {} returned {} result(s); {} text file(s) scanned.",
+            root_id,
+            result.results.len(),
+            result.scanned_files
+        ),
     );
     Ok(result)
 }
@@ -447,32 +494,69 @@ pub fn search_authorized_filenames(
         extension.as_deref(),
         max_results.unwrap_or(100),
         max_depth.unwrap_or(8),
-    ).map_err(String::from)?;
+    )
+    .map_err(String::from)?;
     let _ = ActivityLogger::record(
         &state.db,
         "File Intelligence",
         "files.search_names",
         "info",
         "success",
-        &format!("Filename search in authorised root {} returned {} result(s); {} entries scanned.", root_id, result.results.len(), result.scanned_entries),
+        &format!(
+            "Filename search in authorised root {} returned {} result(s); {} entries scanned.",
+            root_id,
+            result.results.len(),
+            result.scanned_entries
+        ),
     );
     Ok(result)
 }
 
-
 #[tauri::command]
-pub fn extract_authorized_document(root_id: String, relative_path: String, state: State<'_, AppState>) -> Result<DocumentText, String> {
+pub fn extract_authorized_document(
+    root_id: String,
+    relative_path: String,
+    state: State<'_, AppState>,
+) -> Result<DocumentText, String> {
     DocumentExtractor::extract_authorized(&state.db, &root_id, &relative_path).map_err(String::from)
 }
 
 #[tauri::command]
-pub fn preview_file_operation(root_id: String, operation: String, source_relative: String, destination_relative: String, state: State<'_, AppState>) -> Result<FileOperationPreview, String> {
-    if state.is_emergency_stopped() { return Err(AuraError::EmergencyStop("Emergency stop is active.".into()).into()); }
-    FileOperationManager::preview(&state.db, state.active_autonomy_mode(), state.is_emergency_stopped(), &root_id, &operation, &source_relative, &destination_relative).map_err(String::from)
+pub fn preview_file_operation(
+    root_id: String,
+    operation: String,
+    source_relative: String,
+    destination_relative: String,
+    state: State<'_, AppState>,
+) -> Result<FileOperationPreview, String> {
+    if state.is_emergency_stopped() {
+        return Err(AuraError::EmergencyStop("Emergency stop is active.".into()).into());
+    }
+    FileOperationManager::preview(
+        &state.db,
+        state.active_autonomy_mode(),
+        state.is_emergency_stopped(),
+        &root_id,
+        &operation,
+        &source_relative,
+        &destination_relative,
+    )
+    .map_err(String::from)
 }
 
 #[tauri::command]
-pub fn execute_approved_file_operation(approval_id: String, state: State<'_, AppState>) -> Result<FileOperationResult, String> {
-    if state.is_emergency_stopped() { return Err(AuraError::EmergencyStop("Emergency stop is active.".into()).into()); }
-    FileOperationManager::execute_approved(&state.db, state.active_autonomy_mode(), state.is_emergency_stopped(), &approval_id).map_err(String::from)
+pub fn execute_approved_file_operation(
+    approval_id: String,
+    state: State<'_, AppState>,
+) -> Result<FileOperationResult, String> {
+    if state.is_emergency_stopped() {
+        return Err(AuraError::EmergencyStop("Emergency stop is active.".into()).into());
+    }
+    FileOperationManager::execute_approved(
+        &state.db,
+        state.active_autonomy_mode(),
+        state.is_emergency_stopped(),
+        &approval_id,
+    )
+    .map_err(String::from)
 }

@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crate::db::Database;
 use crate::error::AuraResult;
 use crate::modules::cancellation_registry::CancellationRegistry;
+use crate::modules::chat_request_registry::ChatRequestRegistry;
 use crate::modules::model_manager::ModelManager;
 use crate::modules::permission_engine::AutonomyMode;
 
@@ -11,6 +12,7 @@ pub struct AppState {
     pub model_manager: ModelManager,
     pub emergency_stop: AtomicBool,
     pub cancellation_registry: CancellationRegistry,
+    pub chat_request_registry: ChatRequestRegistry,
 }
 
 impl AppState {
@@ -20,6 +22,7 @@ impl AppState {
             model_manager: ModelManager::new(),
             emergency_stop: AtomicBool::new(false),
             cancellation_registry: CancellationRegistry::default(),
+            chat_request_registry: ChatRequestRegistry::default(),
         }
     }
 
@@ -37,7 +40,9 @@ impl AppState {
     pub fn get_setting(&self, key: &str, default: &str) -> AuraResult<String> {
         self.db.with_conn(|conn| {
             let val: Option<String> = conn
-                .query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0))
+                .query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| {
+                    r.get(0)
+                })
                 .ok();
             Ok(val.unwrap_or_else(|| default.to_string()))
         })

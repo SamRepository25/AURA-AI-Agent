@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Bot, Cpu, Send, Square, Terminal } from "lucide-react";
-import type { AgentEvent, AgentRunResult, DashboardSnapshot, NavSection, PendingApproval, StoredAgentRun } from "../types/domain";
+import type { AgentEvent, AgentRunResult, DashboardSnapshot, NavSection, PendingApproval, StoredAgentRun, Conversation, StoredMessage, ChatEvent } from "../types/domain";
 import { StatusBadge } from "../components/layout/StatusBadge";
 import { Card } from "../components/ui/Card";
 import { ipc, isTauriRuntime } from "../services/ipc";
@@ -16,6 +16,31 @@ interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   result?: AgentRunResult;
+  status?: "pending" | "completed" | "cancelled" | "failed" | "interrupted";
+}
+
+function storedMessageStatus(metadataJson: string | null): ChatMessage["status"] {
+  if (!metadataJson) return "completed";
+  try {
+    const metadata: unknown = JSON.parse(metadataJson);
+    if (!metadata || typeof metadata !== "object" || !("status" in metadata)) {
+      return "completed";
+    }
+    const status = (metadata as { status?: unknown }).status;
+    if (status === "pending") return "interrupted";
+    if (status === "cancelled" || status === "failed" || status === "completed") return status;
+  } catch {
+    return "completed";
+  }
+  return "completed";
+}
+
+function messageStatusLabel(status: ChatMessage["status"], role: ChatMessage["role"]): string | null {
+  if (!status || status === "completed") return null;
+  if (status === "pending") return role === "user" ? "Sending" : "Generating";
+  if (status === "interrupted") return "Interrupted";
+  if (status === "cancelled") return role === "assistant" ? "Partial response · Cancelled" : "Cancelled";
+  return role === "assistant" ? "Partial response · Error" : "Failed";
 }
 
 export function ChatPage({ snapshot, onNavigate, onProbeOllama }: ChatPageProps) {
@@ -24,12 +49,22 @@ export function ChatPage({ snapshot, onNavigate, onProbeOllama }: ChatPageProps)
   const [prompt, setPrompt] = useState("");
   const [stream, setStream] = useState("");
   const [running, setRunning] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [runId, setRunId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [approvals, setApprovals] = useState<PendingApproval[]>([]);
   const [recoverableRuns, setRecoverableRuns] = useState<StoredAgentRun[]>([]);
   const [resumingRunId, setResumingRunId] = useState<string | null>(null);
+  const [chatMode, setChatMode] = useState<"chat" | "agent">("chat");
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [loadingConversation, setLoadingConversation] = useState(true);
+  const [creatingConversation, setCreatingConversation] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const activeRun = useRef<string | null>(null);
+  const conversationInitializationStarted = useRef(false);
+  const requestInFlight = useRef(false);
+  const conversationLoadSequence = useRef(0);
 
   const refreshRuns = async () => {
     if (!isTauriRuntime()) return;
@@ -43,7 +78,66 @@ export function ChatPage({ snapshot, onNavigate, onProbeOllama }: ChatPageProps)
     catch (err) { setError(err instanceof Error ? err.message : "Could not load pending approvals."); }
   };
 
-  useEffect(() => { void refreshApprovals(); void refreshRuns(); }, []);
+  useEffect(() => {
+    void refreshApprovals();
+    void refreshRuns();
+    const initializeConversation = async () => {
+      if (conversationInitializationStarted.current) return;
+      conversationInitializationStarted.current = true;
+      if (!isTauriRuntime()) { setLoadingConversation(false); return; }
+      try {
+        const existing = await ipc.listConversations(50, 0);
+        setConversations(existing);
+        const selected = existing[0] ?? await ipc.createConversation();
+        if (existing.length === 0) setConversations([selected]);
+        const history = await ipc.getConversationHistory(selected.id, 100);
+        setConversationId(selected.id);
+        setMessages(history.filter((item) => item.role !== "system").map((item) => ({
+          id: item.id,
+          role: item.role as "user" | "assistant",
+          content: item.content,
+          status: storedMessageStatus(item.metadataJson),
+        })));
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not open a conversation.");
+      } finally { setLoadingConversation(false); }
+    };
+    void initializeConversation();
+  }, []);
+
+  const openConversation = async (id: string) => {
+    if (running || requestInFlight.current || creatingConversation) return;
+    const sequence = ++conversationLoadSequence.current;
+    setLoadingConversation(true); setError(null);
+    try {
+      const history = await ipc.getConversationHistory(id, 100);
+      if (sequence !== conversationLoadSequence.current) return;
+      setConversationId(id);
+      setMessages(history.filter((item) => item.role !== "system").map((item: StoredMessage) => ({
+        id: item.id,
+        role: item.role as "user" | "assistant",
+        content: item.content,
+        status: storedMessageStatus(item.metadataJson),
+      })));
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not load conversation history."); }
+    finally { if (sequence === conversationLoadSequence.current) setLoadingConversation(false); }
+  };
+
+  const startNewConversation = async () => {
+    if (running || requestInFlight.current || loadingConversation || creatingConversation) return;
+    const sequence = ++conversationLoadSequence.current;
+    setCreatingConversation(true); setLoadingConversation(true); setError(null); setNotice(null);
+    try {
+      const created = await ipc.createConversation();
+      if (sequence !== conversationLoadSequence.current) return;
+      setConversations((items) => [created, ...items.filter((item) => item.id !== created.id)]);
+      setConversationId(created.id); setMessages([]);
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not create a conversation."); }
+    finally {
+      if (sequence === conversationLoadSequence.current) setLoadingConversation(false);
+      setCreatingConversation(false);
+    }
+  };
 
   const approveAndExecute = async (id: string) => {
     try {
@@ -93,57 +187,98 @@ export function ChatPage({ snapshot, onNavigate, onProbeOllama }: ChatPageProps)
 
   const send = async () => {
     const goal = prompt.trim();
-    if (!goal || running) return;
+    if (!goal || running || requestInFlight.current || loadingConversation || creatingConversation) return;
     if (!isTauriRuntime()) {
       setError("Chat execution is available in the AURA Windows desktop runtime, not browser preview.");
       return;
     }
     if (!settings.selectedModel.trim()) {
-      setError("Select a local Ollama model in Settings before starting a run.");
+      setError("Select a local Ollama model in Settings before starting a conversation.");
       return;
     }
-    setPrompt("");
-    setError(null);
-    setStream("");
-    setRunning(true);
-    setMessages((items) => [...items, { id: crypto.randomUUID(), role: "user", content: goal }]);
+    requestInFlight.current = true;
+    const userMessageId = crypto.randomUUID();
+    let partialContent = "";
+    const modeAtSend = chatMode;
+    setPrompt(""); setError(null); setNotice(null); setStream(""); setRunning(true);
+    setMessages((items) => [...items, {
+      id: userMessageId,
+      role: "user",
+      content: goal,
+      status: modeAtSend === "chat" ? "pending" : undefined,
+    }]);
     try {
-      const result = await ipc.runAgent(goal, (event: AgentEvent) => {
-        if (event.type === "started") {
-          activeRun.current = event.runId;
-          setRunId(event.runId);
-        } else if (event.type === "delta") {
-          setStream((value) => value + event.text);
-        } else if (event.type === "failed") {
-          setError(event.message);
-        } else if (event.type === "completed") {
-          setMessages((items) => [...items, {
-            id: crypto.randomUUID(),
-            role: "assistant",
-            content: event.result.summary,
-            result: event.result,
-          }]);
+      if (modeAtSend === "chat") {
+        let id = conversationId;
+        if (!id) {
+          const created = await ipc.createConversation();
+          id = created.id; setConversationId(id); setConversations((items) => [created, ...items]);
         }
-      });
-      if (!result) throw new Error("Agent returned no result.");
-      await refreshApprovals();
-      await refreshRuns();
+        const result = await ipc.sendChatMessage(id, goal, (event: ChatEvent) => {
+          if (event.type === "started") { activeRun.current = event.runId; setRunId(event.runId); }
+          else if (event.type === "delta") {
+            partialContent += event.text;
+            setStream((value) => value + event.text);
+          }
+        });
+        setMessages((items) => [
+          ...items.map((item) => item.id === userMessageId ? { ...item, status: "completed" as const } : item),
+          { id: crypto.randomUUID(), role: "assistant", content: result.content, status: "completed" },
+        ]);
+        try {
+          setConversations(await ipc.listConversations(50, 0));
+        } catch {
+          setNotice("Reply saved, but conversation navigation could not be refreshed.");
+        }
+      } else {
+        const result = await ipc.runAgent(goal, (event: AgentEvent) => {
+          if (event.type === "started") { activeRun.current = event.runId; setRunId(event.runId); }
+          else if (event.type === "delta") setStream((value) => value + event.text);
+          else if (event.type === "failed") setError(event.message);
+          else if (event.type === "completed") setMessages((items) => [...items, { id: crypto.randomUUID(), role: "assistant", content: event.result.summary, result: event.result }]);
+        });
+        if (!result) throw new Error("Agent returned no result.");
+        setMessages((items) => items.map((item) => item.id === userMessageId ? { ...item, status: "completed" } : item));
+        await refreshApprovals(); await refreshRuns();
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Agent run failed.");
-    } finally {
+      const message = err instanceof Error ? err.message : "The request failed.";
+      const cancelled = message.includes("[CANCELLED]");
+      setMessages((items) => [
+        ...items.map((item) => item.id === userMessageId
+          ? { ...item, status: cancelled ? "cancelled" as const : "failed" as const }
+          : item),
+        ...(modeAtSend === "chat" && partialContent.trim()
+          ? [{
+              id: crypto.randomUUID(),
+              role: "assistant" as const,
+              content: partialContent,
+              status: cancelled ? "cancelled" as const : "failed" as const,
+            }]
+          : []),
+      ]);
+      if (cancelled) setNotice("Response cancelled. Any partial text is marked in the conversation.");
+      else setError(message);
+    }
+    finally {
       activeRun.current = null;
       setRunId(null);
       setRunning(false);
+      setCancelling(false);
       setStream("");
+      requestInFlight.current = false;
     }
   };
 
   const cancel = async () => {
     const id = activeRun.current;
-    if (!id) return;
+    if (!id || cancelling) return;
+    setCancelling(true);
     try {
-      await ipc.cancelAgentRun(id);
+      if (chatMode === "chat") await ipc.cancelChatMessage(id);
+      else await ipc.cancelAgentRun(id);
     } catch (err) {
+      setCancelling(false);
       setError(err instanceof Error ? err.message : "Could not cancel the active run.");
     }
   };
@@ -162,9 +297,26 @@ export function ChatPage({ snapshot, onNavigate, onProbeOllama }: ChatPageProps)
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <StatusBadge label={running ? "Agent running" : "Ready"} tone={running ? "amber" : "emerald"} dot />
+            <StatusBadge label={running ? (cancelling ? "Stopping response" : chatMode === "chat" ? "Generating response" : "Agent running") : "Ready"} tone={running ? "amber" : "emerald"} dot />
             <StatusBadge label={ollama.reachable ? "Ollama Ready" : "Ollama Offline"} tone={ollama.reachable ? "emerald" : "red"} dot />
           </div>
+        </div>
+      </Card>
+
+      <Card>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="text-xs text-[#8ea198]" htmlFor="aura-chat-mode">Workspace</label>
+          <select id="aura-chat-mode" value={chatMode} onChange={(event) => setChatMode(event.target.value as "chat" | "agent")} disabled={running} className="rounded-md border border-[#26352d] bg-[#0a0f0c] px-2 py-1.5 text-xs text-[#dce7e0]">
+            <option value="chat">Conversation · no tool execution</option>
+            <option value="agent">Agent · plan and approved actions</option>
+          </select>
+          {chatMode === "chat" && <>
+            <label className="ml-2 text-xs text-[#8ea198]" htmlFor="aura-conversation">History</label>
+            <select id="aura-conversation" value={conversationId ?? ""} onChange={(event) => void openConversation(event.target.value)} disabled={running || loadingConversation} className="min-w-40 max-w-64 rounded-md border border-[#26352d] bg-[#0a0f0c] px-2 py-1.5 text-xs text-[#dce7e0]">
+              {conversations.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+            </select>
+            <button type="button" onClick={() => void startNewConversation()} disabled={running || loadingConversation || creatingConversation} className="rounded-md border border-[#2b4035] px-2.5 py-1.5 text-xs text-emerald-200 disabled:opacity-50">{creatingConversation ? "Creating…" : "New conversation"}</button>
+          </>}
         </div>
       </Card>
 
@@ -179,17 +331,20 @@ export function ChatPage({ snapshot, onNavigate, onProbeOllama }: ChatPageProps)
           {messages.length === 0 && !running ? (
             <div className="flex min-h-[280px] flex-col items-center justify-center text-center">
               <Bot className="mb-3 h-8 w-8 text-emerald-400" />
-              <h3 className="text-sm font-semibold text-[#eff4f1]">What would you like AURA to do?</h3>
-              <p className="mt-2 max-w-md text-xs leading-relaxed text-[#81958b]">AURA plans with your local Ollama model. ASK mode only creates a plan; ASSIST and AUTONOMOUS remain subject to Rust permission and approval rules.</p>
+              <h3 className="text-sm font-semibold text-[#eff4f1]">{chatMode === "chat" ? "What would you like to talk about?" : "What would you like AURA to do?"}</h3>
+              <p className="mt-2 max-w-md text-xs leading-relaxed text-[#81958b]">{chatMode === "chat" ? "Chat with your local Ollama model. Conversation mode produces text only and never executes tools." : "AURA plans with your local Ollama model. ASK mode only creates a plan; ASSIST and AUTONOMOUS remain subject to Rust permission and approval rules."}</p>
               <button type="button" onClick={onProbeOllama} className="mt-4 text-xs text-emerald-300 hover:text-emerald-200">Re-check local Ollama</button>
               {!settings.selectedModel && <button type="button" onClick={() => onNavigate("settings")} className="mt-2 text-xs text-[#9eafa6] hover:text-white">Configure model in Settings</button>}
             </div>
           ) : (
             <div className="space-y-4">
               {messages.map((message) => (
-                <div key={message.id} className={message.role === "user" ? "ml-8 rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-3" : "mr-8 rounded-xl border border-[#223029] bg-[#0d1310] p-3"}>
-                  <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[#7f9489]">{message.role === "user" ? "You" : "AURA"}</div>
-                  <p className="whitespace-pre-wrap text-sm text-[#dce7e0]">{message.content}</p>
+                <div key={message.id} className={`min-w-0 break-words ${message.role === "user" ? "ml-8 rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-3" : "mr-8 rounded-xl border border-[#223029] bg-[#0d1310] p-3"}`}>
+                  <div className="mb-1 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wider text-[#7f9489]">
+                    {message.role === "user" ? "You" : "AURA"}
+                    {messageStatusLabel(message.status, message.role) && <span className={`rounded px-1.5 py-0.5 normal-case tracking-normal ${message.status === "failed" || message.status === "interrupted" ? "bg-red-500/10 text-red-200" : "bg-amber-500/10 text-amber-200"}`}>{messageStatusLabel(message.status, message.role)}</span>}
+                  </div>
+                  <p className="whitespace-pre-wrap break-words text-sm text-[#dce7e0]">{message.content}</p>
                   {message.result && (
                     <div className="mt-3 space-y-2 border-t border-[#223029] pt-3">
                       <p className="text-xs text-[#a9bbb0]">{message.result.plan.rationale}</p>
@@ -206,8 +361,8 @@ export function ChatPage({ snapshot, onNavigate, onProbeOllama }: ChatPageProps)
               ))}
               {running && (
                 <div className="mr-8 rounded-xl border border-[#223029] bg-[#0d1310] p-3">
-                  <div className="mb-2 flex items-center gap-2 text-xs text-emerald-300"><Bot className="h-3.5 w-3.5" /> AURA is planning…</div>
-                  <pre className="max-h-48 overflow-auto whitespace-pre-wrap text-xs text-[#9fb3a7]">{stream || "Waiting for local model…"}</pre>
+                  <div className="mb-2 flex items-center gap-2 text-xs text-emerald-300"><Bot className="h-3.5 w-3.5" /> {chatMode === "chat" ? "AURA is thinking…" : "AURA is planning…"}</div>
+                  <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words text-xs text-[#9fb3a7]">{stream || "Waiting for local model…"}</pre>
                   {runId && <p className="mt-2 text-[10px] text-[#60786b]">Run {runId}</p>}
                 </div>
               )}
@@ -235,13 +390,14 @@ export function ChatPage({ snapshot, onNavigate, onProbeOllama }: ChatPageProps)
             </div>
           </div>)}</div>
         </section>}
+        {notice && <div role="status" className="mt-3 rounded-lg border border-amber-500/25 bg-amber-500/5 p-3 text-xs text-amber-100">{notice}</div>}
         {error && <div role="alert" className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-200">{error}</div>}
         <form className="mt-4 flex gap-2 border-t border-[#1b2721] pt-4" onSubmit={(event) => { event.preventDefault(); void send(); }}>
-          <textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} disabled={running} maxLength={4000} rows={2} placeholder="Ask AURA to inspect your system or manage a task…" className="min-h-11 flex-1 resize-y rounded-lg border border-[#26352d] bg-[#0a0f0c] px-3 py-2 text-sm text-[#e5eee8] outline-none placeholder:text-[#63766b] focus:border-emerald-500/50 disabled:opacity-50" />
+          <textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} disabled={running || loadingConversation} maxLength={4000} rows={2} placeholder={chatMode === "chat" ? "Message AURA…" : "Ask AURA to inspect your system or manage a task…"} className="min-h-11 flex-1 resize-y rounded-lg border border-[#26352d] bg-[#0a0f0c] px-3 py-2 text-sm text-[#e5eee8] outline-none placeholder:text-[#63766b] focus:border-emerald-500/50 disabled:opacity-50" />
           {running ? (
-            <button type="button" onClick={() => void cancel()} className="flex items-center gap-2 self-end rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-200"><Square className="h-3.5 w-3.5" /> Stop</button>
+            <button type="button" onClick={() => void cancel()} disabled={cancelling} className="flex items-center gap-2 self-end rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-200 disabled:opacity-60"><Square className="h-3.5 w-3.5" /> {cancelling ? "Stopping…" : "Stop"}</button>
           ) : (
-            <button type="submit" disabled={!prompt.trim()} className="flex items-center gap-2 self-end rounded-lg bg-emerald-500 px-3 py-2 text-xs font-semibold text-[#07100b] hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"><Send className="h-3.5 w-3.5" /> Send</button>
+            <button type="submit" disabled={!prompt.trim() || loadingConversation} className="flex items-center gap-2 self-end rounded-lg bg-emerald-500 px-3 py-2 text-xs font-semibold text-[#07100b] hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"><Send className="h-3.5 w-3.5" /> Send</button>
           )}
         </form>
         <div className="mt-3 flex items-center gap-2 text-[10px] text-[#71877b]"><Terminal className="h-3 w-3" /> Local inference only · No cloud API keys · Rust-enforced permissions</div>

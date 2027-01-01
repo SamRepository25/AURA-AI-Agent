@@ -270,3 +270,34 @@ export interface StoredAgentRun {
   createdAt: string;
   updatedAt: string;
 }
+
+export interface Conversation {
+  id: string;
+  title: string;
+  modelName: string | null;
+  autonomyMode: AutonomyMode | string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StoredMessage {
+  id: string;
+  conversationId: string;
+  role: "system" | "user" | "assistant";
+  content: string;
+  metadataJson: string | null;
+  createdAt: string;
+}
+
+export type ChatEvent =
+  | { type: "started"; runId: string }
+  | { type: "delta"; text: string };
+
+export interface ChatStreamResult {
+  content: string;
+  model: string;
+  promptTokens: number | null;
+  completionTokens: number | null;
+  totalDurationNs: number | null;
+  doneReason: string | null;
+}
