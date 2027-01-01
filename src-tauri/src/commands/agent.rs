@@ -147,7 +147,7 @@ pub async fn run_agent(
     let _ = state.cancellation_registry.finish(&run_id);
     match result {
         Ok(result) => {
-            AgentRunStore::save(&state.db, goal, &model, mode, &result).map_err(String::from)?;
+            AgentRunStore::save(&state.db, &goal, &model, mode, &result).map_err(String::from)?;
             let _ = on_event.send(AgentEvent::Completed { result: result.clone() });
             Ok(result)
         }
