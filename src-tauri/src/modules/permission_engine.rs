@@ -191,4 +191,49 @@ mod tests {
         );
         assert_eq!(decision, PermissionDecision::Allow);
     }
+
+    #[test]
+    fn assist_requires_approval_for_safe_local_actions() {
+        let decision = PermissionEngine::evaluate(
+            AutonomyMode::Assist,
+            false,
+            true,
+            RiskLevel::ReadOnly,
+            false,
+            AutonomyMode::Autonomous,
+        );
+        assert!(matches!(decision, PermissionDecision::RequireApproval { .. }));
+    }
+
+    #[test]
+    fn disabled_tools_are_denied_in_every_autonomy_mode() {
+        for mode in [AutonomyMode::Ask, AutonomyMode::Assist, AutonomyMode::Autonomous] {
+            let decision = PermissionEngine::evaluate(
+                mode, false, false, RiskLevel::ReadOnly, false, AutonomyMode::Autonomous,
+            );
+            assert!(matches!(decision, PermissionDecision::Deny { .. }));
+        }
+    }
+
+    #[test]
+    fn high_risk_operations_never_become_automatic() {
+        for mode in [AutonomyMode::Assist, AutonomyMode::Autonomous] {
+            for risk in [RiskLevel::Destructive, RiskLevel::ExternalComm, RiskLevel::SystemSensitive] {
+                let decision = PermissionEngine::evaluate(
+                    mode, false, true, risk, false, AutonomyMode::Autonomous,
+                );
+                assert!(matches!(decision, PermissionDecision::RequireApproval { .. }));
+            }
+        }
+    }
+
+    #[test]
+    fn emergency_stop_takes_precedence_over_every_other_permission() {
+        for mode in [AutonomyMode::Ask, AutonomyMode::Assist, AutonomyMode::Autonomous] {
+            let decision = PermissionEngine::evaluate(
+                mode, true, true, RiskLevel::ReadOnly, false, AutonomyMode::Autonomous,
+            );
+            assert!(matches!(decision, PermissionDecision::Deny { .. }));
+        }
+    }
 }

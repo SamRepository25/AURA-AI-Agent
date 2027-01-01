@@ -67,3 +67,31 @@ impl AppState {
             .unwrap_or(AutonomyMode::Ask)
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn emergency_stop_cancels_active_runs_and_reset_does_not_revive_them() {
+        let path = std::env::temp_dir().join(format!("aura_state_{}.db", uuid::Uuid::new_v4()));
+        let db = Database::open_at(&path).unwrap();
+        let state = AppState::new(db);
+        let (run_id, mut cancel_rx) = state.cancellation_registry.register().unwrap();
+
+        state.set_emergency_stop(true);
+        assert!(state.is_emergency_stopped());
+        assert!(*cancel_rx.borrow_and_update());
+
+        state.set_emergency_stop(false);
+        assert!(!state.is_emergency_stopped());
+        assert!(*cancel_rx.borrow());
+        assert!(state.cancellation_registry.finish(&run_id).unwrap());
+
+        drop(state);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("db-wal"));
+        let _ = std::fs::remove_file(path.with_extension("db-shm"));
+    }
+}
