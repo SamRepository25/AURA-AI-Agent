@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/m2-step-3-conversation-approvals
+      - feature/m2-step-4-safe-tool-executor
   pull_request:
     branches:
       - main
