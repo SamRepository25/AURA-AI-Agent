@@ -8,6 +8,7 @@ pub mod model_manager;
 pub mod permission_engine;
 pub mod planner;
 pub mod task_engine;
+pub mod tool_executor;
 pub mod tool_manager;
 pub mod verification_engine;
 pub mod windows_agent;
