@@ -12,18 +12,18 @@ No cloud AI services or paid API keys are required. All application data stays l
 | --- | --- | --- |
 | Tauri 2 + React + TS + Tailwind v4 shell | **Implemented** | Dark obsidian UI with restrained emerald accents, 9-section nav, keyboard shortcuts (`Ctrl+1..9`, `Ctrl+Shift+X`). |
 | Rust backend & SQLite database | **Implemented (source ready)** | WAL-mode SQLite schema (`settings`, `conversations`, `messages`, `memories`, `tasks`, `activity_log`, `tool_permissions`, `authorized_paths`). Requires Rust + MSVC Build Tools installed locally to compile. |
-| Agent Core (`modules/agent_core.rs`) | **Implemented (M2)** | Local planning, permission-gated execution, verification, and cooperative cancellation. Approval-resume workflow remains an audit follow-up. |
+| Agent Core (`modules/agent_core.rs`) | **Implemented (M2)** | Local planning, permission-gated execution, verification, and cooperative cancellation. Approval requests expose exact argument JSON; approved steps execute once and the original plan remains paused (automatic resume is not implemented). |
 | Planner (`modules/planner.rs`) | **Implemented (M2)** | Bounded JSON planning with strict Rust validation against the registered tool allow-list. |
 | Model Manager (`modules/model_manager.rs`) | **Implemented (M2)** | Loopback-only endpoint guard, Ollama health checks, model listing, and bounded streaming chat. |
 | Tool Manager (`modules/tool_manager.rs`) | **Implemented (M2 safe subset)** | SQLite-backed permissions and Rust dispatch for system info, disk usage, task management, and read-only approved-memory listing. |
 | Permission Engine (`modules/permission_engine.rs`) | **Implemented** | `ASK` / `ASSIST` / `AUTONOMOUS` policy enforced in Rust outside the LLM. High-risk categories (`destructive`, `external_comm`, `system_sensitive`) always require approval. |
 | Memory Manager (`modules/memory_manager.rs`) | **Implemented** | Full SQLite CRUD for user-controlled memories. |
-| File Intelligence (`modules/file_intelligence.rs`) | **Partial** | Authorised-directory allow-list, absolute-path & traversal (`..`) guards. File/content/PDF search in Milestone 3. |
-| Windows Agent (`modules/windows_agent.rs`) | **Partial** | Read-only OS/architecture/data-path snapshot; broader Windows telemetry and command tools remain future work. |
+| File Intelligence (`modules/file_intelligence.rs`) | **Partial** | Authorised-directory allow-list, absolute-path & traversal (`..`) guards. Bounded authorised-root filename/content search is in Milestone 3. |
+| Windows Agent (`modules/windows_agent.rs`) | **Partial** | Read-only OS/architecture/data-path snapshot; broader Windows telemetry is in Milestone 3; arbitrary command execution remains intentionally excluded. |
 | Task Engine (`modules/task_engine.rs`) | **Implemented** | Persistent SQLite task CRUD and status transitions. Multi-step execution in Milestone 2. |
 | Verification Engine (`modules/verification_engine.rs`) | **Implemented (M2 safe subset)** | Verifies supported system snapshots, disk usage, task mutations, and approved-memory results. |
 | Activity Logger (`modules/activity_logger.rs`) | **Implemented** | Persistent SQLite execution & security audit log. |
-| Streaming Agent Chat | **Implemented (M2)** | Tauri channel streaming, cancellation, plan summaries, and approval controls. Persistent multi-step approval resumption remains an audit follow-up. |
+| Streaming Agent Chat | **Implemented (M2)** | Tauri channel streaming, cancellation, plan summaries, and approval controls. Approved-step execution is explicit; automatic multi-step resume is not implemented. |
 
 ---
 
@@ -120,3 +120,10 @@ The first run requires Ollama to be installed and running locally, with a model 
 ## Current status and next milestone
 
 Milestone 2 is merged into `main` (PR #4, merge commit `13cb1f4`). The CI workflows passed on the integration branch before merge. The desktop application still requires end-to-end validation on Windows with a locally installed Ollama model. See [the post-M2 audit and M3 blueprint](docs/MILESTONE_2_AUDIT_AND_MILESTONE_3_BLUEPRINT.md) for open approval-flow findings, runtime test requirements, and the proposed Milestone 3 scope.
+
+
+## Milestone 3 — Local Computer Intelligence & Safe Actions
+
+Milestone 3 is being implemented in staged, security-reviewed changes. The target scope is defined in [the Milestone 3 blueprint](docs/MILESTONE_2_AUDIT_AND_MILESTONE_3_BLUEPRINT.md): exact-action approvals, authorised-root file search and indexing, bounded document extraction, read-only Windows system intelligence, preview-first file operations, user-controlled memory improvements, recoverable workflows, and release hardening.
+
+Implemented source code must not be confused with runtime-verified support. File access is restricted to user-authorised roots; the LLM never receives direct filesystem or shell authority. Bounded filename search, bounded plain-text search (TXT/Markdown/CSV/JSON/LOG/YAML/TOML), incremental metadata indexing, memory JSON export, and read-only Windows RAM/battery snapshots are implemented in the current Milestone 3 branch. GPU telemetry is not queried and is shown as unavailable. PDF extraction, preview-first file mutations, and durable automatic workflow resumption are not claimed as implemented; the original agent plan remains explicitly paused after an approval-gated step, and approving/executing that step does not silently resume later steps.

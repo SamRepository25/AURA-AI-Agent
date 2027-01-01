@@ -11,7 +11,7 @@ use crate::modules::model_manager::{ModelManager, OllamaStatus};
 use crate::modules::permission_engine::AutonomyMode;
 use crate::modules::task_engine::{TaskEngine, TaskRecord};
 use crate::modules::tool_manager::{ToolManager, ToolRegistryEntry};
-use crate::modules::windows_agent::{SystemSnapshot, WindowsAgent};
+use crate::modules::windows_agent::{resource_snapshot, ResourceSnapshot, SystemSnapshot, WindowsAgent};
 use crate::state::AppState;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -101,6 +101,11 @@ pub async fn get_dashboard_snapshot(state: State<'_, AppState>) -> Result<Dashbo
         authorized_paths_count,
         recent_activity,
     })
+}
+
+#[tauri::command]
+pub fn get_system_resources() -> ResourceSnapshot {
+    resource_snapshot()
 }
 
 #[tauri::command]
@@ -385,4 +390,69 @@ pub fn remove_authorized_path(id: String, state: State<'_, AppState>) -> Result<
         &format!("Removed authorised directory {id}."),
     );
     Ok(())
+}
+
+#[tauri::command]
+pub fn refresh_authorized_file_index(
+    root_id: String,
+    state: State<'_, AppState>,
+) -> Result<crate::modules::file_intelligence::FileIndexSummary, String> {
+    let summary = FileIntelligence::refresh_index(&state.db, &root_id).map_err(String::from)?;
+    let _ = ActivityLogger::record(
+        &state.db,
+        "File Intelligence",
+        "files.index_refreshed",
+        "info",
+        "success",
+        &format!("Metadata index for authorised root {} contains {} file(s); stale entries removed: {}.", root_id, summary.indexed_files, summary.removed_stale),
+    );
+    Ok(summary)
+}
+
+#[tauri::command]
+pub fn search_authorized_content(
+    root_id: String,
+    query: String,
+    max_results: Option<usize>,
+    state: State<'_, AppState>,
+) -> Result<crate::modules::file_intelligence::FileContentSearchResponse, String> {
+    let result = FileIntelligence::search_text(&state.db, &root_id, &query, max_results.unwrap_or(50))
+        .map_err(String::from)?;
+    let _ = ActivityLogger::record(
+        &state.db,
+        "File Intelligence",
+        "files.search_content",
+        "info",
+        "success",
+        &format!("Text search in authorised root {} returned {} result(s); {} text file(s) scanned.", root_id, result.results.len(), result.scanned_files),
+    );
+    Ok(result)
+}
+
+#[tauri::command]
+pub fn search_authorized_filenames(
+    root_id: String,
+    query: String,
+    extension: Option<String>,
+    max_results: Option<usize>,
+    max_depth: Option<usize>,
+    state: State<'_, AppState>,
+) -> Result<crate::modules::file_intelligence::FileSearchResponse, String> {
+    let result = FileIntelligence::search_names(
+        &state.db,
+        &root_id,
+        &query,
+        extension.as_deref(),
+        max_results.unwrap_or(100),
+        max_depth.unwrap_or(8),
+    ).map_err(String::from)?;
+    let _ = ActivityLogger::record(
+        &state.db,
+        "File Intelligence",
+        "files.search_names",
+        "info",
+        "success",
+        &format!("Filename search in authorised root {} returned {} result(s); {} entries scanned.", root_id, result.results.len(), result.scanned_entries),
+    );
+    Ok(result)
 }

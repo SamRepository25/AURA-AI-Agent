@@ -33,6 +33,7 @@ pub fn run() {
             commands::agent::reject_tool_request,
             commands::agent::execute_approved_tool,
             commands::get_dashboard_snapshot,
+            commands::get_system_resources,
             commands::check_ollama_status,
             commands::get_settings,
             commands::update_settings,
@@ -51,6 +52,9 @@ pub fn run() {
             commands::list_authorized_paths,
             commands::add_authorized_path,
             commands::remove_authorized_path,
+            commands::search_authorized_filenames,
+            commands::search_authorized_content,
+            commands::refresh_authorized_file_index,
         ])
         .run(tauri::generate_context!())
         .expect("error while running AURA Tauri application");

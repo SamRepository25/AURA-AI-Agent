@@ -12,6 +12,10 @@ import type {
   OllamaStatus,
   TaskRecord,
   ToolRegistryEntry,
+  FileSearchResponse,
+  FileContentSearchResponse,
+  FileIndexSummary,
+  ResourceSnapshot,
 } from "../types/domain";
 import { parseIpcError } from "../types/validation";
 
@@ -51,6 +55,7 @@ export const ipc = {
   },
   cancelAgentRun: (runId: string) => callBackend<boolean>("cancel_agent_run", { runId }),
   getDashboardSnapshot: () => callBackend<DashboardSnapshot>("get_dashboard_snapshot"),
+  getSystemResources: () => callBackend<ResourceSnapshot>("get_system_resources"),
   checkOllamaStatus: (endpoint?: string) =>
     callBackend<OllamaStatus>("check_ollama_status", { endpoint }),
   getSettings: () => callBackend<AppSettings>("get_settings"),
@@ -92,6 +97,16 @@ export const ipc = {
     callBackend<AuthorizedPath>("add_authorized_path", { path, label, readOnly }),
   removeAuthorizedPath: (id: string) =>
     callBackend<void>("remove_authorized_path", { id }),
+  searchAuthorizedFilenames: (rootId: string, query: string, extension?: string) =>
+    callBackend<FileSearchResponse>("search_authorized_filenames", {
+      rootId, query, extension: extension || null, maxResults: 100, maxDepth: 8,
+    }),
+  searchAuthorizedContent: (rootId: string, query: string) =>
+    callBackend<FileContentSearchResponse>("search_authorized_content", {
+      rootId, query, maxResults: 50,
+    }),
+  refreshAuthorizedFileIndex: (rootId: string) =>
+    callBackend<FileIndexSummary>("refresh_authorized_file_index", { rootId }),
 };
 
 export function createBrowserPreviewSnapshot(): DashboardSnapshot {

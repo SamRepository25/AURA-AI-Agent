@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { Brain, Check, Edit3, Plus, Trash2, X } from "lucide-react";
+import { Brain, Check, Download, Edit3, Plus, Search, Trash2, X } from "lucide-react";
 import type { MemoryRecord } from "../types/domain";
 import { MemoryFormSchema } from "../types/validation";
 import { ipc } from "../services/ipc";
@@ -27,6 +27,7 @@ export function MemoryPage({ desktopConnected, onChanged }: MemoryPageProps) {
   const [memories, setMemories] = useState<MemoryRecord[]>([]);
   const [loading, setLoading] = useState(desktopConnected);
   const [error, setError] = useState<string | null>(null);
+  const [filter, setFilter] = useState("");
 
   const [category, setCategory] = useState<MemoryRecord["category"]>("preference");
   const [content, setContent] = useState("");
@@ -83,6 +84,23 @@ export function MemoryPage({ desktopConnected, onChanged }: MemoryPageProps) {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  function exportMemories() {
+    const payload = JSON.stringify({
+      format: "aura-memory-export",
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      memories,
+    }, null, 2);
+    const url = URL.createObjectURL(new Blob([payload], { type: "application/json" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `aura-memories-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
   }
 
   function startEdit(rec: MemoryRecord) {
@@ -191,11 +209,16 @@ export function MemoryPage({ desktopConnected, onChanged }: MemoryPageProps) {
       </Card>
 
       <Card>
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-[#eff4f1]">
-            Saved Memories ({memories.length})
-          </h2>
-          {loading ? <Spinner label="Loading memories..." /> : null}
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-sm font-semibold text-[#eff4f1]">Saved Memories ({memories.length})</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="relative">
+              <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#71857a]" />
+              <input aria-label="Filter memories" value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Filter memories…" className="w-44 rounded-lg border border-[#223029] bg-[#0a0f0d] py-1.5 pl-7 pr-2 text-[11px] text-[#e6ece9]" />
+            </label>
+            <button type="button" disabled={!desktopConnected || memories.length === 0} onClick={exportMemories} className="inline-flex items-center gap-1.5 rounded-lg border border-[#223029] px-2.5 py-1.5 text-[11px] text-[#a9bbb0] disabled:opacity-40"><Download className="h-3.5 w-3.5" /> Export JSON</button>
+            {loading ? <Spinner label="Loading memories..." /> : null}
+          </div>
         </div>
 
         {memories.length === 0 ? (
@@ -210,7 +233,7 @@ export function MemoryPage({ desktopConnected, onChanged }: MemoryPageProps) {
           />
         ) : (
           <ul className="divide-y divide-[#1a2520]">
-            {memories.map((rec) => {
+            {memories.filter((rec) => `${rec.category} ${rec.content} ${rec.source}`.toLowerCase().includes(filter.trim().toLowerCase())).map((rec) => {
               const isEditing = editingId === rec.id;
               return (
                 <li key={rec.id} className="py-3 text-xs">

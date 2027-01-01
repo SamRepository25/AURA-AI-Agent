@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import {
   Activity,
   ArrowRight,
@@ -9,10 +10,11 @@ import {
   ShieldCheck,
   WifiOff,
 } from "lucide-react";
-import type { DashboardSnapshot, NavSection } from "../types/domain";
+import type { DashboardSnapshot, NavSection, ResourceSnapshot } from "../types/domain";
 import { ImplementationBadge, StatusBadge } from "../components/layout/StatusBadge";
 import { Card } from "../components/ui/Card";
 import { EmptyState } from "../components/ui/EmptyState";
+import { ipc } from "../services/ipc";
 
 interface HomePageProps {
   snapshot: DashboardSnapshot;
@@ -28,6 +30,21 @@ export function HomePage({
   onProbeOllama,
 }: HomePageProps) {
   const { agent, settings, ollama, recentActivity } = snapshot;
+  const [resources, setResources] = useState<ResourceSnapshot | null>(null);
+  const [resourceError, setResourceError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!desktopConnected) return;
+    let active = true;
+    void ipc.getSystemResources().then((value) => {
+      if (active) setResources(value);
+    }).catch((err) => {
+      if (active) setResourceError(err instanceof Error ? err.message : "System resource snapshot unavailable.");
+    });
+    return () => { active = false; };
+  }, [desktopConnected]);
+
+  const formatBytes = (value: number | null) => value === null ? "Not reported" : `${(value / (1024 ** 3)).toFixed(1)} GB`;
 
   return (
     <div className="space-y-6">
@@ -128,6 +145,25 @@ export function HomePage({
           </div>
         </Card>
       </div>
+
+      <Card>
+        <div className="mb-3 flex items-center justify-between">
+          <div>
+            <h2 className="text-sm font-semibold text-[#eff4f1]">Windows Resource Snapshot</h2>
+            <p className="text-[11px] text-[#7c9086]">Read-only OS counters · sampled on dashboard load</p>
+          </div>
+          <StatusBadge label={resources ? "Snapshot available" : "Checking"} tone={resources ? "emerald" : "slate"} />
+        </div>
+        {resourceError ? <p role="alert" className="text-xs text-red-200">{resourceError}</p> : (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-lg border border-[#1d2a24] bg-[#0a0e0d] p-3"><p className="text-[10px] text-[#7c9086]">Physical RAM</p><p className="mt-1 text-sm font-semibold text-[#dce7e0]">{resources ? formatBytes(resources.totalMemoryBytes) : "Loading…"}</p><p className="text-[10px] text-[#6f8379]">{resources?.memoryLoadPercent == null ? "Usage not reported" : `${resources.memoryLoadPercent}% in use`}</p></div>
+            <div className="rounded-lg border border-[#1d2a24] bg-[#0a0e0d] p-3"><p className="text-[10px] text-[#7c9086]">Available RAM</p><p className="mt-1 text-sm font-semibold text-[#dce7e0]">{resources ? formatBytes(resources.availableMemoryBytes) : "Loading…"}</p></div>
+            <div className="rounded-lg border border-[#1d2a24] bg-[#0a0e0d] p-3"><p className="text-[10px] text-[#7c9086]">Battery</p><p className="mt-1 text-sm font-semibold text-[#dce7e0]">{resources?.batteryPercent == null ? "Not reported" : `${resources.batteryPercent}%`}</p><p className="text-[10px] text-[#6f8379]">{resources?.batteryStatus?.replaceAll("_", " ") ?? "No battery status"}</p></div>
+            <div className="rounded-lg border border-[#1d2a24] bg-[#0a0e0d] p-3"><p className="text-[10px] text-[#7c9086]">GPU telemetry</p><p className="mt-1 text-sm font-semibold text-[#dce7e0]">Not reported</p><p className="text-[10px] text-[#6f8379]">No GPU driver query is performed</p></div>
+          </div>
+        )}
+        {resources && <p className="mt-2 text-[10px] text-[#60766a]">Snapshot: {new Date(resources.sampledAt).toLocaleTimeString()}. CPU counters are cumulative and are not presented as a live utilisation percentage.</p>}
+      </Card>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
         <Card className="lg:col-span-2">

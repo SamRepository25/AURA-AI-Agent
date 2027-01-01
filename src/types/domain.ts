@@ -161,9 +161,71 @@ export type AgentEvent =
 
 export interface PendingApproval {
   id: string;
+  task_id: string | null;
+  conversation_id: string | null;
+  run_id: string | null;
+  step_index: number;
   tool_id: string;
+  args_json: string;
   reason: string;
-  risk_level: string;
+  risk_level: RiskLevel;
   status: "pending" | "approved" | "rejected" | "executed" | "expired" | "cancelled";
+  result_summary: string | null;
+  created_at: string;
+  resolved_at: string | null;
   expires_at: string;
+}
+
+export interface FileSearchResult {
+  name: string;
+  relativePath: string;
+  sizeBytes: number;
+  modifiedAt: string | null;
+}
+
+export interface FileSearchResponse {
+  rootId: string;
+  rootLabel: string;
+  query: string;
+  results: FileSearchResult[];
+  scannedEntries: number;
+  truncated: boolean;
+  elapsedMs: number;
+}
+
+export interface FileContentMatch {
+  name: string;
+  relativePath: string;
+  snippet: string;
+  sizeBytes: number;
+}
+
+export interface FileContentSearchResponse {
+  rootId: string;
+  rootLabel: string;
+  query: string;
+  results: FileContentMatch[];
+  scannedFiles: number;
+  skippedOversized: number;
+  truncated: boolean;
+  elapsedMs: number;
+}
+
+export interface FileIndexSummary {
+  rootId: string;
+  indexedFiles: number;
+  removedStale: number;
+  truncated: boolean;
+  elapsedMs: number;
+}
+
+export interface ResourceSnapshot {
+  totalMemoryBytes: number | null;
+  availableMemoryBytes: number | null;
+  memoryLoadPercent: number | null;
+  batteryPercent: number | null;
+  batteryStatus: string | null;
+  cpuKernel100ns: number | null;
+  cpuUser100ns: number | null;
+  sampledAt: string;
 }
