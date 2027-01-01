@@ -158,3 +158,12 @@ export type AgentEvent =
   | { type: "delta"; text: string }
   | { type: "completed"; result: AgentRunResult }
   | { type: "failed"; message: string };
+
+export interface PendingApproval {
+  id: string;
+  tool_id: string;
+  reason: string;
+  risk_level: string;
+  status: "pending" | "approved" | "rejected" | "executed" | "expired" | "cancelled";
+  expires_at: string;
+}
