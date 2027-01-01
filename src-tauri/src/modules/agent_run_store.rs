@@ -17,6 +17,7 @@ pub struct StoredAgentRun {
     pub model_name: String,
     pub autonomy_mode: AutonomyMode,
     pub status: String,
+    pub last_executed_approval_id: Option<String>,
     pub result: AgentRunResult,
     pub created_at: String,
     pub updated_at: String,
@@ -48,7 +49,9 @@ impl AgentRunStore {
     pub fn get(db: &Database, run_id: &str) -> AuraResult<StoredAgentRun> {
         db.with_conn(|conn| {
             conn.query_row(
-                "SELECT id, goal, model_name, autonomy_mode, status, result_json, created_at, updated_at FROM agent_runs WHERE id=?1",
+                "SELECT id, goal, model_name, autonomy_mode, status, result_json, created_at, updated_at,
+                 (SELECT id FROM approvals WHERE run_id=agent_runs.id AND status='executed' ORDER BY resolved_at DESC LIMIT 1)
+                 FROM agent_runs WHERE id=?1",
                 [run_id],
                 |row| {
                     let mode_text: String = row.get(3)?;
@@ -60,6 +63,7 @@ impl AgentRunStore {
                         run_id: row.get(0)?, goal: row.get(1)?, model_name: row.get(2)?,
                         autonomy_mode: mode, status: row.get(4)?, result,
                         created_at: row.get(6)?, updated_at: row.get(7)?,
+                        last_executed_approval_id: row.get(8)?,
                     })
                 },
             ).map_err(|error| match error {
