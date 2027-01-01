@@ -6,6 +6,7 @@ on:
       - feature/m2-steps-6-8-integration-release
       - main
       - feature/m3-step-0-approval-safety
+      - feature/m3-remaining-capabilities
   pull_request:
     branches:
       - main
