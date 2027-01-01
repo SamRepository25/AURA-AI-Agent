@@ -10,7 +10,9 @@ use crate::modules::tool_manager::ToolManager;
 const SCHEMA_V1_SQL: &str = include_str!("schema.sql");
 const MIGRATION_V2_SQL: &str = include_str!("migration_v2.sql");
 const MIGRATION_V3_SQL: &str = include_str!("migration_v3.sql");
-pub const CURRENT_SCHEMA_VERSION: i64 = 3;
+const MIGRATION_V4_SQL: &str = include_str!("migration_v4.sql");
+const MIGRATION_V5_SQL: &str = include_str!("migration_v5.sql");
+pub const CURRENT_SCHEMA_VERSION: i64 = 5;
 
 pub struct Database {
     conn: Mutex<Connection>,
@@ -95,6 +97,28 @@ impl Database {
             tx.execute(
                 "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?1, ?2)",
                 params![3i64, now],
+            )?;
+            tx.commit()?;
+        }
+
+        // v4 additive migration: durable agent run snapshots for restart recovery.
+        if !Self::has_migration(conn, 4)? {
+            let tx = conn.transaction()?;
+            tx.execute_batch(MIGRATION_V4_SQL)?;
+            tx.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?1, ?2)",
+                params![4i64, now],
+            )?;
+            tx.commit()?;
+        }
+
+        // v5 additive migration: single-use resume claims prevent replay after restart.
+        if !Self::has_migration(conn, 5)? {
+            let tx = conn.transaction()?;
+            tx.execute_batch(MIGRATION_V5_SQL)?;
+            tx.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?1, ?2)",
+                params![5i64, now],
             )?;
             tx.commit()?;
         }
@@ -252,9 +276,9 @@ mod tests {
             .expect("insert message");
         }
 
-        // Reopen with v2 migration runner.
-        let db = Database::open_at(&temp_path).expect("upgrade v1 -> v2");
-        assert_eq!(db.schema_version().expect("version"), 3);
+        // Reopen with the current migration runner.
+        let db = Database::open_at(&temp_path).expect("upgrade v1 -> current schema");
+        assert_eq!(db.schema_version().expect("version"), CURRENT_SCHEMA_VERSION);
 
         let (model, mem_content, task_title, msg_content): (String, String, String, String) = db
             .with_conn(|conn| {
@@ -296,7 +320,7 @@ mod tests {
         let temp_path = temp_db_path("idempotent");
 
         let db1 = Database::open_at(&temp_path).expect("first open");
-        assert_eq!(db1.schema_version().expect("v3"), 3);
+        assert_eq!(db1.schema_version().expect("v5"), CURRENT_SCHEMA_VERSION);
         drop(db1);
 
         let db2 = Database::open_at(&temp_path).expect("second open");
@@ -305,7 +329,7 @@ mod tests {
                 Ok(conn.query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0))?)
             })
             .expect("count migrations");
-        assert_eq!(migration_count, 3);
+        assert_eq!(migration_count, CURRENT_SCHEMA_VERSION);
 
         drop(db2);
         cleanup(&temp_path);

@@ -229,3 +229,44 @@ export interface ResourceSnapshot {
   cpuUser100ns: number | null;
   sampledAt: string;
 }
+
+export interface DocumentText {
+  rootId: string;
+  relativePath: string;
+  fileSizeBytes: number;
+  extractedCharacters: number;
+  text: string;
+  truncated: boolean;
+  untrustedContent: boolean;
+}
+
+export interface FileOperationPreview {
+  approvalId: string;
+  rootLabel: string;
+  operation: "copy" | "move" | "rename";
+  sourceRelative: string;
+  destinationRelative: string;
+  sourceSizeBytes: number;
+  approvalExpiresAt: string;
+  requiresApproval: boolean;
+}
+
+export interface FileOperationResult {
+  operation: string;
+  sourceRelative: string;
+  destinationRelative: string;
+  bytesAffected: number;
+  completedAt: string;
+}
+
+export interface StoredAgentRun {
+  runId: string;
+  goal: string;
+  modelName: string;
+  autonomyMode: AutonomyMode;
+  status: string;
+  lastExecutedApprovalId: string | null;
+  result: AgentRunResult;
+  createdAt: string;
+  updatedAt: string;
+}

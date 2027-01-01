@@ -8,6 +8,9 @@ import type {
   AuthorizedPath,
   AutonomyMode,
   DashboardSnapshot,
+  DocumentText,
+  FileOperationPreview,
+  FileOperationResult,
   MemoryRecord,
   OllamaStatus,
   TaskRecord,
@@ -16,6 +19,7 @@ import type {
   FileContentSearchResponse,
   FileIndexSummary,
   ResourceSnapshot,
+  StoredAgentRun,
 } from "../types/domain";
 import { parseIpcError } from "../types/validation";
 
@@ -54,6 +58,9 @@ export const ipc = {
     return callBackend<AgentRunResult>("run_agent", { goal, onEvent: channel });
   },
   cancelAgentRun: (runId: string) => callBackend<boolean>("cancel_agent_run", { runId }),
+  listRecoverableAgentRuns: () => callBackend<StoredAgentRun[]>("list_recoverable_agent_runs"),
+  getStoredAgentRun: (runId: string) => callBackend<StoredAgentRun>("get_stored_agent_run", { runId }),
+  resumeAgentRun: (runId: string, approvalId: string) => callBackend<AgentRunResult>("resume_agent_run", { runId, approvalId }),
   getDashboardSnapshot: () => callBackend<DashboardSnapshot>("get_dashboard_snapshot"),
   getSystemResources: () => callBackend<ResourceSnapshot>("get_system_resources"),
   checkOllamaStatus: (endpoint?: string) =>
@@ -107,6 +114,12 @@ export const ipc = {
     }),
   refreshAuthorizedFileIndex: (rootId: string) =>
     callBackend<FileIndexSummary>("refresh_authorized_file_index", { rootId }),
+  extractAuthorizedDocument: (rootId: string, relativePath: string) =>
+    callBackend<DocumentText>("extract_authorized_document", { rootId, relativePath }),
+  previewFileOperation: (rootId: string, operation: FileOperationPreview["operation"], sourceRelative: string, destinationRelative: string) =>
+    callBackend<FileOperationPreview>("preview_file_operation", { rootId, operation, sourceRelative, destinationRelative }),
+  executeApprovedFileOperation: (approvalId: string) =>
+    callBackend<FileOperationResult>("execute_approved_file_operation", { approvalId }),
 };
 
 export function createBrowserPreviewSnapshot(): DashboardSnapshot {

@@ -1,9 +1,12 @@
 pub mod cancellation_registry;
 pub mod activity_logger;
 pub mod agent_core;
+pub mod agent_run_store;
 pub mod approval_manager;
 pub mod conversation_store;
 pub mod file_intelligence;
+pub mod file_operations;
+pub mod document_extractor;
 pub mod memory_manager;
 pub mod model_manager;
 pub mod permission_engine;

@@ -2,9 +2,11 @@ use serde::Serialize;
 use tauri::{ipc::Channel, State};
 
 use crate::error::AuraError;
-use crate::modules::agent_core::AgentCore;
+use crate::modules::agent_core::{AgentCore, AgentRunResult};
+use crate::modules::agent_run_store::{AgentRunStore, StoredAgentRun};
 use crate::modules::approval_manager::{Approval, ApprovalManager};
-use crate::modules::tool_executor::{ToolExecutionResult, ToolExecutor};
+use crate::modules::file_operations::FileOperationManager;
+use crate::modules::tool_executor::{ExecutionStatus, ToolExecutionResult, ToolExecutor};
 use crate::modules::permission_engine::AutonomyMode;
 use crate::state::AppState;
 
@@ -58,6 +60,7 @@ pub async fn run_agent(
     let _ = state.cancellation_registry.finish(&run_id);
     match result {
         Ok(result) => {
+            AgentRunStore::save(&state.db, goal, &model, mode, &result).map_err(String::from)?;
             let _ = on_event.send(AgentEvent::Completed { result: result.clone() });
             Ok(result)
         }
@@ -106,12 +109,105 @@ pub fn execute_approved_tool(approval_id: String, state: State<'_, AppState>) ->
     let approval = ApprovalManager::get(&state.db, &approval_id).map_err(String::from)?;
     let arguments: serde_json::Value = serde_json::from_str(&approval.args_json)
         .map_err(|_| AuraError::Validation("Stored approval arguments are invalid.".into()).to_string())?;
-    ToolExecutor::execute(
+    if approval.tool_id == "files.organize" {
+        let file_result = FileOperationManager::execute_approved(
+            &state.db,
+            state.active_autonomy_mode(),
+            state.is_emergency_stopped(),
+            &approval.id,
+        ).map_err(String::from)?;
+        let consumed = ApprovalManager::get(&state.db, &approval.id).map_err(String::from)?;
+        return Ok(ToolExecutionResult {
+            tool_id: "files.organize".into(),
+            status: ExecutionStatus::Completed,
+            output: Some(serde_json::to_value(file_result).map_err(|error| error.to_string())?),
+            approval: Some(consumed),
+            verification: None,
+        });
+    }
+    if let Some(run_id) = approval.run_id.as_deref() {
+        match AgentRunStore::get(&state.db, run_id) {
+            Ok(stored) => {
+                if stored.result.status != crate::modules::agent_core::AgentRunStatus::AwaitingApproval
+                    || stored.result.step_results.last().map(|step| step.index) != Some(approval.step_index as usize)
+                {
+                    return Err(AuraError::PermissionDenied("Approval is not for the current paused run step.".into()).into());
+                }
+                let planned = stored.result.plan.steps.iter()
+                    .find(|step| step.index == approval.step_index as usize && step.tool_id == approval.tool_id)
+                    .ok_or_else(|| AuraError::PermissionDenied("Approval does not match a persisted plan step.".into()).to_string())?;
+                if serde_json::to_string(&planned.arguments).map_err(|error| error.to_string())? != approval.args_json {
+                    return Err(AuraError::PermissionDenied("Approval arguments differ from the persisted plan.".into()).into());
+                }
+            }
+            Err(AuraError::NotFound(_)) => {}
+            Err(error) => return Err(String::from(error)),
+        }
+    }
+    let result = ToolExecutor::execute(
         &state.db,
         state.active_autonomy_mode(),
         state.is_emergency_stopped(),
         &approval.tool_id,
         &arguments,
         Some(&approval.id),
-    ).map_err(String::from)
+    ).map_err(String::from)?;
+    if let Some(run_id) = approval.run_id.as_deref() {
+        if approval.tool_id != "files.organize" && AgentRunStore::get(&state.db, run_id).is_ok() {
+            let consumed = ApprovalManager::get(&state.db, &approval.id).map_err(String::from)?;
+            AgentRunStore::record_approved_step(&state.db, &consumed, result.clone()).map_err(String::from)?;
+        }
+    }
+    Ok(result)
+}
+
+
+#[tauri::command]
+pub fn list_recoverable_agent_runs(state: State<'_, AppState>) -> Result<Vec<StoredAgentRun>, String> {
+    AgentRunStore::list_recoverable(&state.db, 50).map_err(String::from)
+}
+
+#[tauri::command]
+pub fn get_stored_agent_run(run_id: String, state: State<'_, AppState>) -> Result<StoredAgentRun, String> {
+    AgentRunStore::get(&state.db, &run_id).map_err(String::from)
+}
+
+
+#[tauri::command]
+pub fn resume_agent_run(run_id: String, approval_id: String, state: State<'_, AppState>) -> Result<AgentRunResult, String> {
+    if state.is_emergency_stopped() {
+        return Err(AuraError::EmergencyStop("Emergency stop is active.".into()).into());
+    }
+    let approval = ApprovalManager::get(&state.db, &approval_id).map_err(String::from)?;
+    if approval.status != crate::modules::approval_manager::ApprovalStatus::Executed
+        || approval.run_id.as_deref() != Some(run_id.as_str())
+    {
+        return Err(AuraError::PermissionDenied("A consumed approval from this exact run is required.".into()).into());
+    }
+    let current_mode = state.active_autonomy_mode();
+    if current_mode == AutonomyMode::Ask {
+        return Err(AuraError::PermissionDenied("ASK mode cannot resume tool execution.".into()).into());
+    }
+    let stored = AgentRunStore::get(&state.db, &run_id).map_err(String::from)?;
+    if stored.status != "awaiting_approval" {
+        return Err(AuraError::PermissionDenied("This agent run is not awaiting approval.".into()).into());
+    }
+    let mut cancel_rx = state.cancellation_registry.register_existing(&run_id).map_err(String::from)?;
+    if let Err(error) = AgentRunStore::claim_resume(&state.db, &run_id, &approval_id) {
+        let _ = state.cancellation_registry.finish(&run_id);
+        return Err(String::from(error));
+    }
+    let resumed = AgentCore::resume_after_approval(
+        &state.db,
+        stored.result,
+        approval.step_index as usize,
+        current_mode,
+        &state.emergency_stop,
+        &run_id,
+        &mut cancel_rx,
+    );
+    let _ = state.cancellation_registry.finish(&run_id);
+    let result = resumed.map_err(String::from)?;
+    AgentRunStore::save(&state.db, &stored.goal, &stored.model_name, current_mode, &result).map_err(String::from)?;
+    Ok(result)
 }

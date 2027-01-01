@@ -6,6 +6,8 @@ use crate::error::AuraError;
 use crate::modules::activity_logger::{ActivityEntry, ActivityLogger};
 use crate::modules::agent_core::{AgentCore, AgentStatus};
 use crate::modules::file_intelligence::{AuthorizedPath, FileIntelligence};
+use crate::modules::document_extractor::{DocumentExtractor, DocumentText};
+use crate::modules::file_operations::{FileOperationManager, FileOperationPreview, FileOperationResult};
 use crate::modules::memory_manager::{MemoryManager, MemoryRecord};
 use crate::modules::model_manager::{ModelManager, OllamaStatus};
 use crate::modules::permission_engine::AutonomyMode;
@@ -455,4 +457,22 @@ pub fn search_authorized_filenames(
         &format!("Filename search in authorised root {} returned {} result(s); {} entries scanned.", root_id, result.results.len(), result.scanned_entries),
     );
     Ok(result)
+}
+
+
+#[tauri::command]
+pub fn extract_authorized_document(root_id: String, relative_path: String, state: State<'_, AppState>) -> Result<DocumentText, String> {
+    DocumentExtractor::extract_authorized(&state.db, &root_id, &relative_path).map_err(String::from)
+}
+
+#[tauri::command]
+pub fn preview_file_operation(root_id: String, operation: String, source_relative: String, destination_relative: String, state: State<'_, AppState>) -> Result<FileOperationPreview, String> {
+    if state.is_emergency_stopped() { return Err(AuraError::EmergencyStop("Emergency stop is active.".into()).into()); }
+    FileOperationManager::preview(&state.db, state.active_autonomy_mode(), state.is_emergency_stopped(), &root_id, &operation, &source_relative, &destination_relative).map_err(String::from)
+}
+
+#[tauri::command]
+pub fn execute_approved_file_operation(approval_id: String, state: State<'_, AppState>) -> Result<FileOperationResult, String> {
+    if state.is_emergency_stopped() { return Err(AuraError::EmergencyStop("Emergency stop is active.".into()).into()); }
+    FileOperationManager::execute_approved(&state.db, state.active_autonomy_mode(), state.is_emergency_stopped(), &approval_id).map_err(String::from)
 }
