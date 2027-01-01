@@ -260,7 +260,7 @@ mod tests {
         let preview = FileOperationManager::preview(&db, AutonomyMode::Assist, false, &id, "move", "source.txt", "moved.txt").unwrap();
         assert!(FileOperationManager::execute_approved(&db, AutonomyMode::Assist, false, &preview.approval_id).is_err());
         ApprovalManager::approve(&db, &preview.approval_id).unwrap();
-        let result = FileOperationManager::execute_approved(&db, &preview.approval_id).unwrap();
+        let result = FileOperationManager::execute_approved(&db, AutonomyMode::Assist, false, &preview.approval_id).unwrap();
         assert_eq!(result.operation, "move");
         assert!(root.join("moved.txt").exists());
         assert!(!root.join("source.txt").exists());
