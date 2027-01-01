@@ -14,6 +14,7 @@ import type {
   ToolRegistryEntry,
   FileSearchResponse,
   FileContentSearchResponse,
+  FileIndexSummary,
 } from "../types/domain";
 import { parseIpcError } from "../types/validation";
 
@@ -102,6 +103,8 @@ export const ipc = {
     callBackend<FileContentSearchResponse>("search_authorized_content", {
       rootId, query, maxResults: 50,
     }),
+  refreshAuthorizedFileIndex: (rootId: string) =>
+    callBackend<FileIndexSummary>("refresh_authorized_file_index", { rootId }),
 };
 
 export function createBrowserPreviewSnapshot(): DashboardSnapshot {
