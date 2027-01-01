@@ -26,6 +26,7 @@ pub fn run() {
         .manage(AppState::new(database))
         .invoke_handler(tauri::generate_handler![
             commands::agent::run_agent,
+            commands::agent::chat_with_ollama,
             commands::agent::cancel_agent_run,
             commands::agent::get_agent_mode,
             commands::agent::list_pending_approvals,

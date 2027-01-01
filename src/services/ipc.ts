@@ -2,6 +2,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import type {
   ActivityEntry,
   AgentEvent,
+  LocalChatEvent,
   AgentRunResult,
   PendingApproval,
   AppSettings,
@@ -52,6 +53,11 @@ export const ipc = {
   approveToolRequest: (approvalId: string) => callBackend<PendingApproval>("approve_tool_request", { approvalId }),
   rejectToolRequest: (approvalId: string) => callBackend<PendingApproval>("reject_tool_request", { approvalId }),
   executeApprovedTool: (approvalId: string) => callBackend<unknown>("execute_approved_tool", { approvalId }),
+  chatWithOllama: (messages: Array<{ role: "user" | "assistant"; content: string }>, onEvent: (event: LocalChatEvent) => void) => {
+    const channel = new Channel<LocalChatEvent>();
+    channel.onmessage = onEvent;
+    return callBackend<string>("chat_with_ollama", { messages, onEvent: channel });
+  },
   runAgent: (goal: string, onEvent: (event: AgentEvent) => void) => {
     const channel = new Channel<AgentEvent>();
     channel.onmessage = onEvent;
