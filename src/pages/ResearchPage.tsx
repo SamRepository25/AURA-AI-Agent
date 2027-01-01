@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { FormEvent } from "react";
 import { Compass, FileSearch, FileText, ShieldCheck } from "lucide-react";
 import type { AuthorizedPath, FileContentSearchResponse, FileSearchResponse } from "../types/domain";
 import { ipc, isTauriRuntime } from "../services/ipc";
@@ -26,7 +27,7 @@ export function ResearchPage() {
     }).catch((err) => setError(err instanceof Error ? err.message : "Could not load authorised folders."));
   }, [desktop]);
 
-  async function search(event: React.FormEvent) {
+  async function search(event: FormEvent) {
     event.preventDefault();
     if (!rootId || !query.trim() || loading) return;
     setLoading(true);
