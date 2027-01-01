@@ -2,7 +2,7 @@ use serde::Serialize;
 use tauri::{ipc::Channel, State};
 
 use crate::error::AuraError;
-use crate::modules::agent_core::AgentCore;
+use crate::modules::agent_core::AgentCore;\nuse crate::modules::approval_manager::{Approval, ApprovalManager};\nuse crate::modules::tool_executor::{ToolExecutionResult, ToolExecutor};
 use crate::modules::permission_engine::AutonomyMode;
 use crate::state::AppState;
 
@@ -75,4 +75,41 @@ pub fn cancel_agent_run(run_id: String, state: State<'_, AppState>) -> Result<bo
 #[tauri::command]
 pub fn get_agent_mode(state: State<'_, AppState>) -> AutonomyMode {
     state.active_autonomy_mode()
+}
+
+#[tauri::command]
+pub fn list_pending_approvals(state: State<'_, AppState>) -> Result<Vec<Approval>, String> {
+    ApprovalManager::expire_pending(&state.db).map_err(String::from)?;
+    ApprovalManager::list_pending(&state.db, 100).map_err(String::from)
+}
+
+#[tauri::command]
+pub fn approve_tool_request(approval_id: String, state: State<'_, AppState>) -> Result<Approval, String> {
+    if state.is_emergency_stopped() {
+        return Err(AuraError::EmergencyStop("Reset emergency stop before resolving approvals.".into()).into());
+    }
+    ApprovalManager::approve(&state.db, &approval_id).map_err(String::from)
+}
+
+#[tauri::command]
+pub fn reject_tool_request(approval_id: String, state: State<'_, AppState>) -> Result<Approval, String> {
+    ApprovalManager::reject(&state.db, &approval_id).map_err(String::from)
+}
+
+#[tauri::command]
+pub fn execute_approved_tool(approval_id: String, state: State<'_, AppState>) -> Result<ToolExecutionResult, String> {
+    if state.is_emergency_stopped() {
+        return Err(AuraError::EmergencyStop("Emergency stop is active.".into()).into());
+    }
+    let approval = ApprovalManager::get(&state.db, &approval_id).map_err(String::from)?;
+    let arguments: serde_json::Value = serde_json::from_str(&approval.args_json)
+        .map_err(|_| AuraError::Validation("Stored approval arguments are invalid.".into()).to_string())?;
+    ToolExecutor::execute(
+        &state.db,
+        state.active_autonomy_mode(),
+        state.is_emergency_stopped(),
+        &approval.tool_id,
+        &arguments,
+        Some(&approval.id),
+    ).map_err(String::from)
 }
