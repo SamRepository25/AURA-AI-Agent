@@ -3,6 +3,7 @@ use tauri::{ipc::Channel, State};
 
 use crate::error::AuraError;
 use crate::modules::agent_core::AgentCore;
+use crate::modules::agent_run_store::{AgentRunStore, StoredAgentRun};
 use crate::modules::approval_manager::{Approval, ApprovalManager};
 use crate::modules::tool_executor::{ToolExecutionResult, ToolExecutor};
 use crate::modules::permission_engine::AutonomyMode;
@@ -58,6 +59,7 @@ pub async fn run_agent(
     let _ = state.cancellation_registry.finish(&run_id);
     match result {
         Ok(result) => {
+            AgentRunStore::save(&state.db, goal, &model, mode, &result).map_err(String::from)?;
             let _ = on_event.send(AgentEvent::Completed { result: result.clone() });
             Ok(result)
         }
@@ -114,4 +116,15 @@ pub fn execute_approved_tool(approval_id: String, state: State<'_, AppState>) ->
         &arguments,
         Some(&approval.id),
     ).map_err(String::from)
+}
+
+
+#[tauri::command]
+pub fn list_recoverable_agent_runs(state: State<'_, AppState>) -> Result<Vec<StoredAgentRun>, String> {
+    AgentRunStore::list_recoverable(&state.db, 50).map_err(String::from)
+}
+
+#[tauri::command]
+pub fn get_stored_agent_run(run_id: String, state: State<'_, AppState>) -> Result<StoredAgentRun, String> {
+    AgentRunStore::get(&state.db, &run_id).map_err(String::from)
 }
