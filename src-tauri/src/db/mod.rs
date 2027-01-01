@@ -10,7 +10,8 @@ use crate::modules::tool_manager::ToolManager;
 const SCHEMA_V1_SQL: &str = include_str!("schema.sql");
 const MIGRATION_V2_SQL: &str = include_str!("migration_v2.sql");
 const MIGRATION_V3_SQL: &str = include_str!("migration_v3.sql");
-pub const CURRENT_SCHEMA_VERSION: i64 = 3;
+const MIGRATION_V4_SQL: &str = include_str!("migration_v4.sql");
+pub const CURRENT_SCHEMA_VERSION: i64 = 4;
 
 pub struct Database {
     conn: Mutex<Connection>,
@@ -95,6 +96,17 @@ impl Database {
             tx.execute(
                 "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?1, ?2)",
                 params![3i64, now],
+            )?;
+            tx.commit()?;
+        }
+
+        // v4 additive migration: durable agent run snapshots for restart recovery.
+        if !Self::has_migration(conn, 4)? {
+            let tx = conn.transaction()?;
+            tx.execute_batch(MIGRATION_V4_SQL)?;
+            tx.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?1, ?2)",
+                params![4i64, now],
             )?;
             tx.commit()?;
         }
