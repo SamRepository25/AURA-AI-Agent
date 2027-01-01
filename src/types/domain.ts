@@ -175,3 +175,20 @@ export interface PendingApproval {
   resolved_at: string | null;
   expires_at: string;
 }
+
+export interface FileSearchResult {
+  name: string;
+  relativePath: string;
+  sizeBytes: number;
+  modifiedAt: string | null;
+}
+
+export interface FileSearchResponse {
+  rootId: string;
+  rootLabel: string;
+  query: string;
+  results: FileSearchResult[];
+  scannedEntries: number;
+  truncated: boolean;
+  elapsedMs: number;
+}
