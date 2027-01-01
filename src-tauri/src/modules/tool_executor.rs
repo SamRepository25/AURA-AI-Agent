@@ -62,7 +62,7 @@ impl ToolExecutor {
         validate_action_arguments(tool_id, &action, arguments)?;
         let risk = action_risk(tool_id, &action)?;
         let requires_approval = entry.requires_approval;
-        let max_autonomy_mode = entry.max_autonomy_mode;
+        let max_autonomy_mode = if risk == RiskLevel::ReadOnly {\n            AutonomyMode::Autonomous\n        } else {\n            entry.max_autonomy_mode\n        };
         let decision = PermissionEngine::evaluate(
             mode,
             emergency_stop,
