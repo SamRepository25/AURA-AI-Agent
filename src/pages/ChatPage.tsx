@@ -42,8 +42,21 @@ export function ChatPage({ snapshot, onNavigate, onProbeOllama }: ChatPageProps)
       await ipc.approveToolRequest(id);
       const result = await ipc.executeApprovedTool(id);
       setApprovals((items) => items.filter((item) => item.id !== id));
-      setMessages((items) => [...items, { id: crypto.randomUUID(), role: "assistant", content: "Approved tool execution finished. Result: " + JSON.stringify(result) }]);
+      setMessages((items) => [...items, {
+        id: crypto.randomUUID(),
+        role: "assistant",
+        content: "The approved step was executed. The original plan is still paused; AURA did not automatically run its remaining steps. Review the result and start a new run if you want to continue. Result: " + JSON.stringify(result),
+      }]);
     } catch (err) { setError(err instanceof Error ? err.message : "Approved tool execution failed."); }
+  };
+
+  const formatApprovalArguments = (raw: string): string => {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      return JSON.stringify(parsed, null, 2);
+    } catch {
+      return raw;
+    }
   };
 
   const rejectApproval = async (id: string) => {
@@ -167,7 +180,27 @@ export function ChatPage({ snapshot, onNavigate, onProbeOllama }: ChatPageProps)
             </div>
           )}
         </div>
-        {approvals.length > 0 && <section className="mt-4 rounded-lg border border-amber-500/25 bg-amber-500/5 p-3"><h3 className="mb-2 text-xs font-semibold text-amber-200">Pending tool approvals</h3><div className="space-y-2">{approvals.map((item) => <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#29372f] bg-[#0b110e] p-2"><div className="min-w-0"><div className="text-xs font-medium text-[#dce7e0]">{item.tool_id}</div><p className="text-[11px] text-[#8ea198]">{item.reason} · {item.risk_level}</p></div><div className="flex gap-2"><button type="button" onClick={() => void approveAndExecute(item.id)} className="rounded-md bg-emerald-500 px-2.5 py-1.5 text-[11px] font-semibold text-[#07100b]">Approve &amp; Execute</button><button type="button" onClick={() => void rejectApproval(item.id)} className="rounded-md border border-red-500/30 px-2.5 py-1.5 text-[11px] text-red-200">Reject</button></div></div>)}</div></section>}
+        {approvals.length > 0 && <section className="mt-4 rounded-lg border border-amber-500/25 bg-amber-500/5 p-3">
+          <h3 className="mb-2 text-xs font-semibold text-amber-200">Pending tool approvals</h3>
+          <p className="mb-3 text-[11px] leading-relaxed text-amber-100/80">Review the exact tool and arguments below before approving. Approval executes this step only; the originating plan remains paused and will not resume automatically.</p>
+          <div className="space-y-3">{approvals.map((item) => <div key={item.id} className="rounded-lg border border-[#29372f] bg-[#0b110e] p-3">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[#dce7e0]">{item.tool_id}</div>
+                <p className="mt-1 text-[11px] text-[#8ea198]">Risk: {item.risk_level} · Step: {item.step_index + 1}{item.run_id ? ` · Run: ${item.run_id}` : ""}</p>
+                <p className="mt-1 text-[11px] text-[#b7c7bd]">{item.reason}</p>
+              </div>
+            </div>
+            <div className="mt-3">
+              <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[#82968a]">Exact arguments</div>
+              <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border border-[#26352d] bg-[#070b09] p-2 text-[11px] text-[#cbd9d0]">{formatApprovalArguments(item.args_json)}</pre>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" onClick={() => void approveAndExecute(item.id)} className="rounded-md bg-emerald-500 px-2.5 py-1.5 text-[11px] font-semibold text-[#07100b]">Approve &amp; Execute This Step</button>
+              <button type="button" onClick={() => void rejectApproval(item.id)} className="rounded-md border border-red-500/30 px-2.5 py-1.5 text-[11px] text-red-200">Reject</button>
+            </div>
+          </div>)}</div>
+        </section>}
         {error && <div role="alert" className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-200">{error}</div>}
         <form className="mt-4 flex gap-2 border-t border-[#1b2721] pt-4" onSubmit={(event) => { event.preventDefault(); void send(); }}>
           <textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} disabled={running} maxLength={4000} rows={2} placeholder="Ask AURA to inspect your system or manage a task…" className="min-h-11 flex-1 resize-y rounded-lg border border-[#26352d] bg-[#0a0f0c] px-3 py-2 text-sm text-[#e5eee8] outline-none placeholder:text-[#63766b] focus:border-emerald-500/50 disabled:opacity-50" />
