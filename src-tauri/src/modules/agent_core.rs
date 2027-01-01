@@ -282,6 +282,53 @@ impl AgentCore {
             summary: "All planned tool steps completed and passed verification.".into(),
         })
     }
+    /// Continue a persisted plan only after its paused approval step has been
+    /// consumed and recorded. Every remaining step is rechecked by ToolExecutor.
+    pub fn resume_after_approval(
+        db: &Database,
+        previous: AgentRunResult,
+        approved_step_index: usize,
+        mode: AutonomyMode,
+        emergency_stop: &AtomicBool,
+        run_id: &str,
+        cancel_rx: &mut watch::Receiver<bool>,
+    ) -> AuraResult<AgentRunResult> {
+        if emergency_stop.load(Ordering::SeqCst) { return Err(AuraError::EmergencyStop("Emergency stop is active.".into())); }
+        if *cancel_rx.borrow() { return Err(AuraError::Cancelled); }
+        if mode == AutonomyMode::Ask {
+            return Err(AuraError::PermissionDenied("ASK mode cannot resume tool execution.".into()));
+        }
+        if previous.run_id != run_id || previous.status != AgentRunStatus::AwaitingApproval {
+            return Err(AuraError::PermissionDenied("Stored run is not awaiting approval.".into()));
+        }
+        let approved = previous.step_results.iter().find(|step| step.index == approved_step_index)
+            .ok_or_else(|| AuraError::PermissionDenied("Approved step is not part of the stored run.".into()))?;
+        if approved.result.as_ref().is_none_or(|result| result.status != ExecutionStatus::Completed) {
+            return Err(AuraError::PermissionDenied("Approved step execution has not been verified.".into()));
+        }
+        let mut step_results = previous.step_results.clone();
+        for step in previous.plan.steps.iter().filter(|step| step.index > approved_step_index) {
+            if emergency_stop.load(Ordering::SeqCst) {
+                return Ok(AgentRunResult { run_id: run_id.to_owned(), status: AgentRunStatus::Halted, plan: previous.plan, step_results, summary: "Emergency stop halted the resumed run.".into() });
+            }
+            if *cancel_rx.borrow() {
+                return Ok(AgentRunResult { run_id: run_id.to_owned(), status: AgentRunStatus::Cancelled, plan: previous.plan, step_results, summary: "Resumed run was cancelled before the next step.".into() });
+            }
+            match ToolExecutor::execute_for_run(db, mode, false, &step.tool_id, &step.arguments, run_id, step.index as u32) {
+                Ok(result) if result.status == ExecutionStatus::ApprovalRequired => {
+                    step_results.push(AgentStepResult { index: step.index, tool_id: step.tool_id.clone(), result: Some(result), error: None });
+                    return Ok(AgentRunResult { run_id: run_id.to_owned(), status: AgentRunStatus::AwaitingApproval, plan: previous.plan, step_results, summary: "Run paused again; another explicit approval is required.".into() });
+                }
+                Ok(result) => step_results.push(AgentStepResult { index: step.index, tool_id: step.tool_id.clone(), result: Some(result), error: None }),
+                Err(error) => {
+                    step_results.push(AgentStepResult { index: step.index, tool_id: step.tool_id.clone(), result: None, error: Some(error.to_string()) });
+                    return Ok(AgentRunResult { run_id: run_id.to_owned(), status: AgentRunStatus::Failed, plan: previous.plan, step_results, summary: "Resumed run stopped because a tool step failed or was denied.".into() });
+                }
+            }
+        }
+        Ok(AgentRunResult { run_id: run_id.to_owned(), status: AgentRunStatus::Completed, plan: previous.plan, step_results, summary: "All remaining planned steps completed and passed verification.".into() })
+    }
+
 }
 
 #[cfg(test)]
