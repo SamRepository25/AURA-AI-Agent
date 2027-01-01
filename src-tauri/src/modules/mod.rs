@@ -1,5 +1,7 @@
 pub mod activity_logger;
 pub mod agent_core;
+pub mod approval_manager;
+pub mod conversation_store;
 pub mod file_intelligence;
 pub mod memory_manager;
 pub mod model_manager;
