@@ -276,9 +276,9 @@ mod tests {
             .expect("insert message");
         }
 
-        // Reopen with v2 migration runner.
-        let db = Database::open_at(&temp_path).expect("upgrade v1 -> v2");
-        assert_eq!(db.schema_version().expect("version"), 3);
+        // Reopen with the current migration runner.
+        let db = Database::open_at(&temp_path).expect("upgrade v1 -> current schema");
+        assert_eq!(db.schema_version().expect("version"), CURRENT_SCHEMA_VERSION);
 
         let (model, mem_content, task_title, msg_content): (String, String, String, String) = db
             .with_conn(|conn| {
@@ -320,7 +320,7 @@ mod tests {
         let temp_path = temp_db_path("idempotent");
 
         let db1 = Database::open_at(&temp_path).expect("first open");
-        assert_eq!(db1.schema_version().expect("v3"), 3);
+        assert_eq!(db1.schema_version().expect("v5"), CURRENT_SCHEMA_VERSION);
         drop(db1);
 
         let db2 = Database::open_at(&temp_path).expect("second open");
@@ -329,7 +329,7 @@ mod tests {
                 Ok(conn.query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0))?)
             })
             .expect("count migrations");
-        assert_eq!(migration_count, 3);
+        assert_eq!(migration_count, CURRENT_SCHEMA_VERSION);
 
         drop(db2);
         cleanup(&temp_path);
