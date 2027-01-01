@@ -1,8 +1,9 @@
-import { Cpu, MessageSquare, Terminal } from "lucide-react";
-import type { DashboardSnapshot, NavSection } from "../types/domain";
+import { useRef, useState } from "react";
+import { Bot, Cpu, MessageSquare, Send, Square, Terminal } from "lucide-react";
+import type { AgentEvent, AgentRunResult, DashboardSnapshot, NavSection } from "../types/domain";
 import { StatusBadge } from "../components/layout/StatusBadge";
 import { Card } from "../components/ui/Card";
-import { EmptyState } from "../components/ui/EmptyState";
+import { ipc, isTauriRuntime } from "../services/ipc";
 
 interface ChatPageProps {
   snapshot: DashboardSnapshot;
@@ -10,8 +11,77 @@ interface ChatPageProps {
   onProbeOllama: () => void;
 }
 
+interface ChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  result?: AgentRunResult;
+}
+
 export function ChatPage({ snapshot, onNavigate, onProbeOllama }: ChatPageProps) {
   const { ollama, settings } = snapshot;
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [prompt, setPrompt] = useState("");
+  const [stream, setStream] = useState("");
+  const [running, setRunning] = useState(false);
+  const [runId, setRunId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const activeRun = useRef<string | null>(null);
+
+  const send = async () => {
+    const goal = prompt.trim();
+    if (!goal || running) return;
+    if (!isTauriRuntime()) {
+      setError("Chat execution is available in the AURA Windows desktop runtime, not browser preview.");
+      return;
+    }
+    if (!settings.selectedModel.trim()) {
+      setError("Select a local Ollama model in Settings before starting a run.");
+      return;
+    }
+    setPrompt("");
+    setError(null);
+    setStream("");
+    setRunning(true);
+    setMessages((items) => [...items, { id: crypto.randomUUID(), role: "user", content: goal }]);
+    try {
+      const result = await ipc.runAgent(goal, (event: AgentEvent) => {
+        if (event.type === "started") {
+          activeRun.current = event.runId;
+          setRunId(event.runId);
+        } else if (event.type === "delta") {
+          setStream((value) => value + event.text);
+        } else if (event.type === "failed") {
+          setError(event.message);
+        } else if (event.type === "completed") {
+          setMessages((items) => [...items, {
+            id: crypto.randomUUID(),
+            role: "assistant",
+            content: event.result.summary,
+            result: event.result,
+          }]);
+        }
+      });
+      if (!result) throw new Error("Agent returned no result.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Agent run failed.");
+    } finally {
+      activeRun.current = null;
+      setRunId(null);
+      setRunning(false);
+      setStream("");
+    }
+  };
+
+  const cancel = async () => {
+    const id = activeRun.current;
+    if (!id) return;
+    try {
+      await ipc.cancelAgentRun(id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not cancel the active run.");
+    }
+  };
 
   return (
     <div className="space-y-5">
@@ -22,63 +92,67 @@ export function ChatPage({ snapshot, onNavigate, onProbeOllama }: ChatPageProps)
               <Cpu className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-[#eff4f1]">
-                Local Ollama Reasoning
-              </h2>
-              <p className="text-xs text-[#7c9086]">
-                Selected model:{" "}
-                <span className="font-mono text-[#c5d4cd]">
-                  {settings.selectedModel || "None selected"}
-                </span>
-              </p>
+              <h2 className="text-sm font-semibold text-[#eff4f1]">Local Agent Workspace</h2>
+              <p className="text-xs text-[#7c9086]">Model: <span className="font-mono text-[#c5d4cd]">{settings.selectedModel || "None selected"}</span> · Mode: {settings.autonomyMode}</p>
             </div>
           </div>
-
           <div className="flex items-center gap-2">
-            <StatusBadge label="Streaming: Planned (M2)" tone="amber" dot />
-            <StatusBadge
-              label={ollama.reachable ? "Ollama Ready" : "Ollama Offline"}
-              tone={ollama.reachable ? "emerald" : "red"}
-              dot
-            />
+            <StatusBadge label={running ? "Agent running" : "Ready"} tone={running ? "amber" : "emerald"} dot />
+            <StatusBadge label={ollama.reachable ? "Ollama Ready" : "Ollama Offline"} tone={ollama.reachable ? "emerald" : "red"} dot />
           </div>
         </div>
       </Card>
 
       <Card>
-        <EmptyState
-          icon={<MessageSquare className="h-5 w-5" />}
-          title="Streaming chat lands in Milestone 2"
-          description="Milestone 1 establishes the local Ollama connection-status service, model detection, SQLite conversation schema, and strict loopback endpoint validation. Sending prompts and streaming responses will be enabled once Ollama is installed and Milestone 2 wires `/api/chat` streaming through the Rust Agent Core."
-          action={
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              <button
-                type="button"
-                onClick={onProbeOllama}
-                className="rounded-lg border border-emerald-500/30 bg-emerald-500/12 px-3.5 py-2 text-xs font-medium text-emerald-200 transition hover:bg-emerald-500/20"
-              >
-                Re-check Ollama
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate("settings")}
-                className="rounded-lg border border-[#223029] bg-[#111815] px-3.5 py-2 text-xs text-[#b7c7bf] transition hover:bg-[#18221e]"
-              >
-                Configure Endpoint &amp; Model
-              </button>
+        <div className="min-h-[320px] space-y-4">
+          {messages.length === 0 && !running ? (
+            <div className="flex min-h-[280px] flex-col items-center justify-center text-center">
+              <Bot className="mb-3 h-8 w-8 text-emerald-400" />
+              <h3 className="text-sm font-semibold text-[#eff4f1]">What would you like AURA to do?</h3>
+              <p className="mt-2 max-w-md text-xs leading-relaxed text-[#81958b]">AURA plans with your local Ollama model. ASK mode only creates a plan; ASSIST and AUTONOMOUS remain subject to Rust permission and approval rules.</p>
+              <button type="button" onClick={onProbeOllama} className="mt-4 text-xs text-emerald-300 hover:text-emerald-200">Re-check local Ollama</button>
+              {!settings.selectedModel && <button type="button" onClick={() => onNavigate("settings")} className="mt-2 text-xs text-[#9eafa6] hover:text-white">Configure model in Settings</button>}
             </div>
-          }
-        />
-
-        <div className="mt-5 rounded-lg border border-[#1a2520] bg-[#0a0e0d] p-4 text-xs text-[#8ea198]">
-          <div className="flex items-center gap-2 font-medium text-[#d5e0da]">
-            <Terminal className="h-3.5 w-3.5 text-emerald-400" />
-            <span>Local setup (manual, never auto-downloaded)</span>
-          </div>
-          <p className="mt-2 leading-relaxed">
-            AURA never installs or downloads large models automatically and never requires cloud API keys. Install Ollama manually on Windows 11, then pull a model of your choice before Milestone 2.
-          </p>
+          ) : (
+            <div className="space-y-4">
+              {messages.map((message) => (
+                <div key={message.id} className={message.role === "user" ? "ml-8 rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-3" : "mr-8 rounded-xl border border-[#223029] bg-[#0d1310] p-3"}>
+                  <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[#7f9489]">{message.role === "user" ? "You" : "AURA"}</div>
+                  <p className="whitespace-pre-wrap text-sm text-[#dce7e0]">{message.content}</p>
+                  {message.result && (
+                    <div className="mt-3 space-y-2 border-t border-[#223029] pt-3">
+                      <p className="text-xs text-[#a9bbb0]">{message.result.plan.rationale}</p>
+                      {message.result.plan.steps.map((step) => (
+                        <div key={step.index} className="rounded-lg border border-[#223029] bg-[#111815] p-2 text-xs">
+                          <div className="font-medium text-[#dce7e0]">{step.index + 1}. {step.description}</div>
+                          <div className="mt-1 font-mono text-[10px] text-emerald-300">{step.toolId}</div>
+                        </div>
+                      ))}
+                      <div className="text-[10px] text-[#789084]">Run status: {message.result.status.replaceAll("_", " ")}</div>
+                    </div>
+                  )}
+                </div>
+              ))}
+              {running && (
+                <div className="mr-8 rounded-xl border border-[#223029] bg-[#0d1310] p-3">
+                  <div className="mb-2 flex items-center gap-2 text-xs text-emerald-300"><Bot className="h-3.5 w-3.5" /> AURA is planning…</div>
+                  <pre className="max-h-48 overflow-auto whitespace-pre-wrap text-xs text-[#9fb3a7]">{stream || "Waiting for local model…"}</pre>
+                  {runId && <p className="mt-2 text-[10px] text-[#60786b]">Run {runId}</p>}
+                </div>
+              )}
+            </div>
+          )}
         </div>
+        {error && <div role="alert" className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-200">{error}</div>}
+        <form className="mt-4 flex gap-2 border-t border-[#1b2721] pt-4" onSubmit={(event) => { event.preventDefault(); void send(); }}>
+          <textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} disabled={running} maxLength={4000} rows={2} placeholder="Ask AURA to inspect your system or manage a task…" className="min-h-11 flex-1 resize-y rounded-lg border border-[#26352d] bg-[#0a0f0c] px-3 py-2 text-sm text-[#e5eee8] outline-none placeholder:text-[#63766b] focus:border-emerald-500/50 disabled:opacity-50" />
+          {running ? (
+            <button type="button" onClick={() => void cancel()} className="flex items-center gap-2 self-end rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-200"><Square className="h-3.5 w-3.5" /> Stop</button>
+          ) : (
+            <button type="submit" disabled={!prompt.trim()} className="flex items-center gap-2 self-end rounded-lg bg-emerald-500 px-3 py-2 text-xs font-semibold text-[#07100b] hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"><Send className="h-3.5 w-3.5" /> Send</button>
+          )}
+        </form>
+        <div className="mt-3 flex items-center gap-2 text-[10px] text-[#71877b]"><Terminal className="h-3 w-3" /> Local inference only · No cloud API keys · Rust-enforced permissions</div>
       </Card>
     </div>
   );
