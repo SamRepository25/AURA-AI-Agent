@@ -1,3 +1,4 @@
+use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 
 use crate::db::Database;
@@ -159,14 +160,26 @@ impl ToolManager {
                         [def.id],
                         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
                     )
-                    .ok();
+                    .optional()?;
 
                 let (enabled, requires_approval, max_autonomy_mode) = match row {
-                    Some((en, req, mode)) => (
-                        en != 0,
-                        req != 0 || def.always_requires_approval,
-                        mode.parse().unwrap_or(def.default_max_autonomy),
-                    ),
+                    Some((en, req, mode)) => {
+                        if !matches!(en, 0 | 1) || !matches!(req, 0 | 1) {
+                            return Err(crate::error::AuraError::Validation(
+                                "Stored tool permission flags are invalid.".into(),
+                            ));
+                        }
+                        let parsed_mode = mode.parse().map_err(|_| {
+                            crate::error::AuraError::Validation(
+                                "Stored tool autonomy mode is invalid.".into(),
+                            )
+                        })?;
+                        (
+                            en == 1,
+                            req == 1 || def.always_requires_approval,
+                            parsed_mode,
+                        )
+                    },
                     None => (
                         def.default_enabled,
                         def.always_requires_approval,
