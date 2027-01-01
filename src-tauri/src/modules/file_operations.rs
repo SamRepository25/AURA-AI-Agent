@@ -272,6 +272,18 @@ mod tests {
     }
 
     #[test]
+    fn rejects_source_content_changes_after_preview() {
+        let (db, base, id, root) = setup(false);
+        let preview = FileOperationManager::preview(&db, AutonomyMode::Assist, false, &id, "copy", "source.txt", "copy.txt").unwrap();
+        std::fs::write(root.join("source.txt"), "changed contents").unwrap();
+        ApprovalManager::approve(&db, &preview.approval_id).unwrap();
+        assert!(FileOperationManager::execute_approved(&db, AutonomyMode::Assist, false, &preview.approval_id).is_err());
+        assert!(!root.join("copy.txt").exists());
+        drop(db);
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
     fn approval_gates_move_and_rejects_destination_conflict() {
         let (db, base, id, root) = setup(false);
         let preview = FileOperationManager::preview(&db, AutonomyMode::Assist, false, &id, "move", "source.txt", "moved.txt").unwrap();
