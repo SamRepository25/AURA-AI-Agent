@@ -310,7 +310,7 @@ impl AgentCore {
         let mut step_results = previous.step_results.clone();
         for step in plan.steps.iter().filter(|step| step.index > approved_step_index) {
             if emergency_stop.load(Ordering::SeqCst) {
-                return Ok(AgentRunResult { run_id: run_id.to_owned(), status: AgentRunStatus::Halted, plan, step_results, summary: "Emergency stop halted the resumed run.".into() });
+                return Ok(AgentRunResult { run_id: run_id.to_owned(), status: AgentRunStatus::Halted, plan: plan.clone(), step_results, summary: "Emergency stop halted the resumed run.".into() });
             }
             if *cancel_rx.borrow() {
                 return Ok(AgentRunResult { run_id: run_id.to_owned(), status: AgentRunStatus::Cancelled, plan, step_results, summary: "Resumed run was cancelled before the next step.".into() });
