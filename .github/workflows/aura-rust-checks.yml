@@ -7,6 +7,7 @@ on:
       - feature/m2-step-4-safe-tool-executor
       - feature/m2-step-5-planner-agent-core
       - feature/m2-steps-6-8-integration-release
+      - main
   pull_request:
     branches:
       - main
