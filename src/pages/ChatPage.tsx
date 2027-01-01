@@ -59,6 +59,12 @@ export function ChatPage({ snapshot, onNavigate, onProbeOllama }: ChatPageProps)
     } catch (err) { setError(err instanceof Error ? err.message : "Approved tool execution failed."); }
   };
 
+  const canResumeRun = (run: StoredAgentRun) => {
+    const lastStep = run.result.stepResults[run.result.stepResults.length - 1];
+    if (!run.lastExecutedApprovalId || !lastStep?.result || typeof lastStep.result !== "object") return false;
+    return (lastStep.result as { status?: string }).status === "completed";
+  };
+
   const resumeRun = async (run: StoredAgentRun) => {
     if (!run.lastExecutedApprovalId || resumingRunId) return;
     setResumingRunId(run.runId); setError(null); setRunning(true); setRunId(run.runId); activeRun.current = run.runId;
@@ -165,7 +171,7 @@ export function ChatPage({ snapshot, onNavigate, onProbeOllama }: ChatPageProps)
       {recoverableRuns.length > 0 && <Card>
         <h3 className="mb-2 text-xs font-semibold text-[#dce7e0]">Saved runs requiring attention</h3>
         <p className="mb-3 text-[10px] text-[#82968c]">AURA persists paused plans so they remain visible after restart. A saved plan is not automatically resumed; review it and start a fresh run to avoid replaying completed actions.</p>
-        <div className="space-y-2">{recoverableRuns.map((run) => <div key={run.runId} className="rounded-lg border border-[#223029] bg-[#0b110e] p-3"><div className="flex flex-wrap items-center justify-between gap-2"><StatusBadge label={run.status.replaceAll("_", " ")} tone="amber" /><span className="font-mono text-[10px] text-[#6f8379]">{run.runId.slice(0, 8)}</span></div><p className="mt-2 text-xs text-[#cbd8d0]">{run.goal}</p><p className="mt-1 text-[10px] text-[#7f9489]">{run.result.plan.steps.length} planned step(s) · {run.result.stepResults.length} recorded result(s) · Updated {new Date(run.updatedAt).toLocaleString()}</p><div className="mt-2 flex flex-wrap gap-2"><button type="button" onClick={() => setPrompt(run.goal)} className="rounded-md border border-[#2b4035] px-2.5 py-1 text-[10px] text-emerald-200">Reuse goal in a new run</button>{run.lastExecutedApprovalId && <button type="button" disabled={resumingRunId !== null} onClick={() => void resumeRun(run)} className="rounded-md bg-emerald-500 px-2.5 py-1 text-[10px] font-semibold text-[#07100b] disabled:opacity-50">{resumingRunId === run.runId ? "Resuming…" : "Resume remaining steps"}</button>}</div></div>)}</div>
+        <div className="space-y-2">{recoverableRuns.map((run) => <div key={run.runId} className="rounded-lg border border-[#223029] bg-[#0b110e] p-3"><div className="flex flex-wrap items-center justify-between gap-2"><StatusBadge label={run.status.replaceAll("_", " ")} tone="amber" /><span className="font-mono text-[10px] text-[#6f8379]">{run.runId.slice(0, 8)}</span></div><p className="mt-2 text-xs text-[#cbd8d0]">{run.goal}</p><p className="mt-1 text-[10px] text-[#7f9489]">{run.result.plan.steps.length} planned step(s) · {run.result.stepResults.length} recorded result(s) · Updated {new Date(run.updatedAt).toLocaleString()}</p><div className="mt-2 flex flex-wrap gap-2"><button type="button" onClick={() => setPrompt(run.goal)} className="rounded-md border border-[#2b4035] px-2.5 py-1 text-[10px] text-emerald-200">Reuse goal in a new run</button>{canResumeRun(run) && <button type="button" disabled={resumingRunId !== null} onClick={() => void resumeRun(run)} className="rounded-md bg-emerald-500 px-2.5 py-1 text-[10px] font-semibold text-[#07100b] disabled:opacity-50">{resumingRunId === run.runId ? "Resuming…" : "Resume remaining steps"}</button>}</div></div>)}</div>
       </Card>}
 
       <Card>
