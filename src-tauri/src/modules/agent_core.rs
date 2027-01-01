@@ -301,6 +301,9 @@ impl AgentCore {
         if previous.run_id != run_id || previous.status != AgentRunStatus::AwaitingApproval {
             return Err(AuraError::PermissionDenied("Stored run is not awaiting approval.".into()));
         }
+        if previous.step_results.last().map(|step| step.index) != Some(approved_step_index) {
+            return Err(AuraError::PermissionDenied("Only the current paused step may resume this run.".into()));
+        }
         let approved = previous.step_results.iter().find(|step| step.index == approved_step_index)
             .ok_or_else(|| AuraError::PermissionDenied("Approved step is not part of the stored run.".into()))?;
         if approved.result.as_ref().map_or(true, |result| result.status != ExecutionStatus::Completed) {
