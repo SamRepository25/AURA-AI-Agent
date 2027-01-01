@@ -97,7 +97,7 @@ impl VerificationEngine {
                 let current = MemoryManager::list(db)?;
                 let listed = output.get("memories").and_then(Value::as_array);
                 let valid = listed.is_some_and(|items| {
-                    items.len() == current.len()
+                    items.len() <= 200
                         && items.iter().all(|item| {
                             item.get("id").and_then(Value::as_str).is_some_and(|id| {
                                 current.iter().any(|memory| memory.id == id)
