@@ -218,3 +218,14 @@ export interface FileIndexSummary {
   truncated: boolean;
   elapsedMs: number;
 }
+
+export interface ResourceSnapshot {
+  totalMemoryBytes: number | null;
+  availableMemoryBytes: number | null;
+  memoryLoadPercent: number | null;
+  batteryPercent: number | null;
+  batteryStatus: string | null;
+  cpuKernel100ns: number | null;
+  cpuUser100ns: number | null;
+  sampledAt: string;
+}
