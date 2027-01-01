@@ -120,7 +120,7 @@ pub fn execute_approved_tool(approval_id: String, state: State<'_, AppState>) ->
         return Ok(ToolExecutionResult {
             tool_id: "files.organize".into(),
             status: ExecutionStatus::Completed,
-            output: Some(serde_json::to_value(file_result).map_err(String::from)?),
+            output: Some(serde_json::to_value(file_result).map_err(|error| error.to_string())?),
             approval: Some(consumed),
             verification: None,
         });
@@ -136,7 +136,7 @@ pub fn execute_approved_tool(approval_id: String, state: State<'_, AppState>) ->
                 let planned = stored.result.plan.steps.iter()
                     .find(|step| step.index == approval.step_index as usize && step.tool_id == approval.tool_id)
                     .ok_or_else(|| AuraError::PermissionDenied("Approval does not match a persisted plan step.".into()).to_string())?;
-                if serde_json::to_string(&planned.arguments).map_err(String::from)? != approval.args_json {
+                if serde_json::to_string(&planned.arguments).map_err(|error| error.to_string())? != approval.args_json {
                     return Err(AuraError::PermissionDenied("Approval arguments differ from the persisted plan.".into()).into());
                 }
             }
