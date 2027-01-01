@@ -62,13 +62,22 @@ impl ToolExecutor {
             .ok_or_else(|| AuraError::NotFound("Tool is not registered.".into()))?;
 
         let risk = action_risk(tool_id, &action)?;
+        // Read-only operations use their action-level policy rather than the
+        // stricter defaults of a tool that also supports local mutations.
+        let read_only = risk == RiskLevel::ReadOnly;
+        let requires_approval = !read_only && entry.requires_approval;
+        let max_autonomy_mode = if read_only {
+            AutonomyMode::Autonomous
+        } else {
+            entry.max_autonomy_mode
+        };
         let decision = PermissionEngine::evaluate(
             mode,
             emergency_stop,
             entry.enabled,
             risk,
-            entry.requires_approval,
-            entry.max_autonomy_mode,
+            requires_approval,
+            max_autonomy_mode,
         );
 
         match decision {
