@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Compass, FileSearch, FileText, ShieldCheck } from "lucide-react";
-import type { AuthorizedPath, FileContentSearchResponse, FileSearchResponse } from "../types/domain";
+import type { AuthorizedPath, FileContentSearchResponse, FileIndexSummary, FileSearchResponse } from "../types/domain";
 import { ipc, isTauriRuntime } from "../services/ipc";
 import { StatusBadge } from "../components/layout/StatusBadge";
 import { Card } from "../components/ui/Card";
@@ -15,6 +15,8 @@ export function ResearchPage() {
   const [result, setResult] = useState<FileSearchResponse | null>(null);
   const [contentResult, setContentResult] = useState<FileContentSearchResponse | null>(null);
   const [searchMode, setSearchMode] = useState<"filename" | "content">("filename");
+  const [indexing, setIndexing] = useState(false);
+  const [indexSummary, setIndexSummary] = useState<FileIndexSummary | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const desktop = isTauriRuntime();
@@ -44,6 +46,20 @@ export function ResearchPage() {
       setError(err instanceof Error ? err.message : "Filename search failed.");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function refreshIndex() {
+    if (!rootId || indexing) return;
+    setIndexing(true);
+    setError(null);
+    setIndexSummary(null);
+    try {
+      setIndexSummary(await ipc.refreshAuthorizedFileIndex(rootId));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not refresh the local metadata index.");
+    } finally {
+      setIndexing(false);
     }
   }
 
@@ -87,6 +103,8 @@ export function ResearchPage() {
             </div>
             <p className="text-[10px] leading-relaxed text-[#6f8379]">{searchMode === "content" ? "Search reads only plain-text files (TXT, Markdown, CSV, JSON, LOG, YAML, TOML), capped at 1 MiB per file and 16 MiB per search. Binary and PDF files are skipped." : "Search checks filenames only and does not read file contents."}</p>
             <button disabled={loading || !rootId || !query.trim()} className="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-[#07100b] disabled:opacity-50">{loading ? "Searching…" : "Search authorised folder"}</button>
+            <button type="button" disabled={indexing || !rootId} onClick={() => void refreshIndex()} className="ml-2 rounded-lg border border-[#2b4035] px-4 py-2 text-xs font-medium text-emerald-200 disabled:opacity-50">{indexing ? "Indexing…" : "Refresh metadata index"}</button>
+            {indexSummary && <p role="status" className="text-[10px] text-[#8ea198]">Indexed {indexSummary.indexedFiles} file(s); removed {indexSummary.removedStale} stale record(s){indexSummary.truncated ? " — scan was partial, so stale records were retained" : ""}.</p>}
           </form>
         )}
         {error && <p role="alert" className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-200">{error}</p>}
