@@ -9,6 +9,7 @@ use crate::state::AppState;
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub enum AgentEvent {
+    Started { run_id: String },
     Delta { text: String },
     Completed { result: crate::modules::agent_core::AgentRunResult },
     Failed { message: String },
@@ -35,6 +36,7 @@ pub async fn run_agent(
     }
     let mode = state.active_autonomy_mode();
     let (run_id, mut cancel_rx) = state.cancellation_registry.register().map_err(String::from)?;
+    let _ = on_event.send(AgentEvent::Started { run_id: run_id.clone() });
 
     let result = AgentCore::run(
         &state.db,
