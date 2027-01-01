@@ -227,15 +227,11 @@ impl FileIntelligence {
                 total_bytes = total_bytes.saturating_add(bytes.len() as u64);
                 scanned_files += 1;
                 let Ok(text) = std::str::from_utf8(&bytes) else { continue; };
-                let lower = text.to_lowercase();
-                if let Some(position) = lower.find(&needle) {
-                    let start = position.saturating_sub(120);
-                    let end = (position + query.len() + 180).min(text.len());
-                    let start = (0..=start).rev().find(|i| text.is_char_boundary(*i)).unwrap_or(0);
-                    let end = (end..=text.len()).find(|i| text.is_char_boundary(*i)).unwrap_or(text.len());
+                if let Some(line) = text.lines().find(|line| line.to_lowercase().contains(&needle)) {
+                    let snippet = line.chars().take(320).collect::<String>().replace('\\0', "�");
                     let relative_path = match canonical.strip_prefix(&root) { Ok(p) => p.to_string_lossy().to_string(), Err(_) => continue };
                     results.push(FileContentMatch {
-                        name, relative_path, snippet: text[start..end].replace('\0', "�"), size_bytes: metadata.len(),
+                        name, relative_path, snippet, size_bytes: metadata.len(),
                     });
                 }
             }
