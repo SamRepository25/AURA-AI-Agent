@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Bot, Cpu, Send, Square, Terminal } from "lucide-react";
-import type { AgentEvent, AgentRunResult, DashboardSnapshot, NavSection, PendingApproval, StoredAgentRun } from "../types/domain";
+import type { AgentEvent, AgentRunResult, DashboardSnapshot, LocalChatEvent, NavSection, PendingApproval, StoredAgentRun } from "../types/domain";
 import { StatusBadge } from "../components/layout/StatusBadge";
 import { Card } from "../components/ui/Card";
 import { ipc, isTauriRuntime } from "../services/ipc";
@@ -22,6 +22,7 @@ export function ChatPage({ snapshot, onNavigate, onProbeOllama }: ChatPageProps)
   const { ollama, settings } = snapshot;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [prompt, setPrompt] = useState("");
+  const [workspaceMode, setWorkspaceMode] = useState<"chat" | "plan">("chat");
   const [stream, setStream] = useState("");
   const [running, setRunning] = useState(false);
   const [runId, setRunId] = useState<string | null>(null);
@@ -102,34 +103,57 @@ export function ChatPage({ snapshot, onNavigate, onProbeOllama }: ChatPageProps)
       setError("Select a local Ollama model in Settings before starting a run.");
       return;
     }
+    if (new TextEncoder().encode(goal).length > 4_000) {
+      setError("Your message is longer than the 4,000-byte limit.");
+      return;
+    }
     setPrompt("");
     setError(null);
     setStream("");
     setRunning(true);
     setMessages((items) => [...items, { id: crypto.randomUUID(), role: "user", content: goal }]);
     try {
-      const result = await ipc.runAgent(goal, (event: AgentEvent) => {
-        if (event.type === "started") {
-          activeRun.current = event.runId;
-          setRunId(event.runId);
-        } else if (event.type === "delta") {
-          setStream((value) => value + event.text);
-        } else if (event.type === "failed") {
-          setError(event.message);
-        } else if (event.type === "completed") {
-          setMessages((items) => [...items, {
-            id: crypto.randomUUID(),
-            role: "assistant",
-            content: event.result.summary,
-            result: event.result,
-          }]);
-        }
-      });
-      if (!result) throw new Error("Agent returned no result.");
-      await refreshApprovals();
-      await refreshRuns();
+      if (workspaceMode === "chat") {
+        const history = [
+          ...messages.slice(-30).map(({ role, content }) => ({ role, content })),
+          { role: "user" as const, content: goal },
+        ].slice(-32);
+        const reply = await ipc.chatWithOllama(history, (event: LocalChatEvent) => {
+          if (event.type === "started") {
+            activeRun.current = event.runId;
+            setRunId(event.runId);
+          } else if (event.type === "delta") {
+            setStream((value) => value + event.text);
+          } else if (event.type === "failed") {
+            setError(event.message);
+          }
+        });
+        if (!reply.trim()) throw new Error("The local model returned an empty response.");
+        setMessages((items) => [...items, { id: crypto.randomUUID(), role: "assistant", content: reply }]);
+      } else {
+        const result = await ipc.runAgent(goal, (event: AgentEvent) => {
+          if (event.type === "started") {
+            activeRun.current = event.runId;
+            setRunId(event.runId);
+          } else if (event.type === "delta") {
+            setStream((value) => value + event.text);
+          } else if (event.type === "failed") {
+            setError(event.message);
+          } else if (event.type === "completed") {
+            setMessages((items) => [...items, {
+              id: crypto.randomUUID(),
+              role: "assistant",
+              content: event.result.summary,
+              result: event.result,
+            }]);
+          }
+        });
+        if (!result) throw new Error("Agent returned no result.");
+        await refreshApprovals();
+        await refreshRuns();
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Agent run failed.");
+      setError(err instanceof Error ? err.message : (workspaceMode === "chat" ? "Local chat failed." : "Agent run failed."));
     } finally {
       activeRun.current = null;
       setRunId(null);
@@ -157,8 +181,8 @@ export function ChatPage({ snapshot, onNavigate, onProbeOllama }: ChatPageProps)
               <Cpu className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-[#eff4f1]">Local Agent Workspace</h2>
-              <p className="text-xs text-[#7c9086]">Model: <span className="font-mono text-[#c5d4cd]">{settings.selectedModel || "None selected"}</span> · Mode: {settings.autonomyMode}</p>
+              <h2 className="text-sm font-semibold text-[#eff4f1]">Local AI Workspace</h2>
+              <p className="text-xs text-[#7c9086]">Model: <span className="font-mono text-[#c5d4cd]">{settings.selectedModel || "None selected"}</span> · Autonomy: {settings.autonomyMode}</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -175,12 +199,13 @@ export function ChatPage({ snapshot, onNavigate, onProbeOllama }: ChatPageProps)
       </Card>}
 
       <Card>
+        <div className="mb-4 flex flex-wrap items-center gap-2 border-b border-[#1b2721] pb-3"><button type="button" disabled={running} onClick={() => setWorkspaceMode("chat")} className={`rounded-md px-3 py-1.5 text-xs font-medium ${workspaceMode === "chat" ? "bg-emerald-500 text-[#07100b]" : "border border-[#26352d] text-[#a9bbb0]"}`}>Conversation</button><button type="button" disabled={running} onClick={() => setWorkspaceMode("plan")} className={`rounded-md px-3 py-1.5 text-xs font-medium ${workspaceMode === "plan" ? "bg-emerald-500 text-[#07100b]" : "border border-[#26352d] text-[#a9bbb0]"}`}>Plan &amp; Act</button><span className="text-[10px] text-[#71877b]">{workspaceMode === "chat" ? "Text-only local conversation · no tools execute" : "Creates a tool plan subject to ASK/ASSIST/AUTONOMOUS policy"}</span></div>
         <div className="min-h-[320px] space-y-4">
           {messages.length === 0 && !running ? (
             <div className="flex min-h-[280px] flex-col items-center justify-center text-center">
               <Bot className="mb-3 h-8 w-8 text-emerald-400" />
-              <h3 className="text-sm font-semibold text-[#eff4f1]">What would you like AURA to do?</h3>
-              <p className="mt-2 max-w-md text-xs leading-relaxed text-[#81958b]">AURA plans with your local Ollama model. ASK mode only creates a plan; ASSIST and AUTONOMOUS remain subject to Rust permission and approval rules.</p>
+              <h3 className="text-sm font-semibold text-[#eff4f1]">{workspaceMode === "chat" ? "What would you like to talk about?" : "What would you like AURA to plan?"}</h3>
+              <p className="mt-2 max-w-md text-xs leading-relaxed text-[#81958b]">{workspaceMode === "chat" ? "Ask questions and have a normal conversation with your local Ollama model. Conversation mode cannot execute computer actions." : "AURA creates a structured plan. Tool execution remains governed by Rust permissions, approvals, and your autonomy mode."}</p>
               <button type="button" onClick={onProbeOllama} className="mt-4 text-xs text-emerald-300 hover:text-emerald-200">Re-check local Ollama</button>
               {!settings.selectedModel && <button type="button" onClick={() => onNavigate("settings")} className="mt-2 text-xs text-[#9eafa6] hover:text-white">Configure model in Settings</button>}
             </div>
@@ -206,7 +231,7 @@ export function ChatPage({ snapshot, onNavigate, onProbeOllama }: ChatPageProps)
               ))}
               {running && (
                 <div className="mr-8 rounded-xl border border-[#223029] bg-[#0d1310] p-3">
-                  <div className="mb-2 flex items-center gap-2 text-xs text-emerald-300"><Bot className="h-3.5 w-3.5" /> AURA is planning…</div>
+                  <div className="mb-2 flex items-center gap-2 text-xs text-emerald-300"><Bot className="h-3.5 w-3.5" /> {workspaceMode === "chat" ? "AURA is thinking…" : "AURA is planning…"}</div>
                   <pre className="max-h-48 overflow-auto whitespace-pre-wrap text-xs text-[#9fb3a7]">{stream || "Waiting for local model…"}</pre>
                   {runId && <p className="mt-2 text-[10px] text-[#60786b]">Run {runId}</p>}
                 </div>
@@ -237,14 +262,14 @@ export function ChatPage({ snapshot, onNavigate, onProbeOllama }: ChatPageProps)
         </section>}
         {error && <div role="alert" className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-200">{error}</div>}
         <form className="mt-4 flex gap-2 border-t border-[#1b2721] pt-4" onSubmit={(event) => { event.preventDefault(); void send(); }}>
-          <textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} disabled={running} maxLength={4000} rows={2} placeholder="Ask AURA to inspect your system or manage a task…" className="min-h-11 flex-1 resize-y rounded-lg border border-[#26352d] bg-[#0a0f0c] px-3 py-2 text-sm text-[#e5eee8] outline-none placeholder:text-[#63766b] focus:border-emerald-500/50 disabled:opacity-50" />
+          <textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} disabled={running} maxLength={4000} rows={2} placeholder={workspaceMode === "chat" ? "Message AURA… (Shift+Enter for a new line)" : "Describe what you want AURA to plan…"} className="min-h-11 flex-1 resize-y rounded-lg border border-[#26352d] bg-[#0a0f0c] px-3 py-2 text-sm text-[#e5eee8] outline-none placeholder:text-[#63766b] focus:border-emerald-500/50 disabled:opacity-50" />
           {running ? (
             <button type="button" onClick={() => void cancel()} className="flex items-center gap-2 self-end rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-200"><Square className="h-3.5 w-3.5" /> Stop</button>
           ) : (
             <button type="submit" disabled={!prompt.trim()} className="flex items-center gap-2 self-end rounded-lg bg-emerald-500 px-3 py-2 text-xs font-semibold text-[#07100b] hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"><Send className="h-3.5 w-3.5" /> Send</button>
           )}
         </form>
-        <div className="mt-3 flex items-center gap-2 text-[10px] text-[#71877b]"><Terminal className="h-3 w-3" /> Local inference only · No cloud API keys · Rust-enforced permissions</div>
+        <div className="mt-3 flex items-center gap-2 text-[10px] text-[#71877b]"><Terminal className="h-3 w-3" /> Local inference only · No cloud API keys · {workspaceMode === "chat" ? "Text-only; no tool execution" : "Rust-enforced permissions"}</div>
       </Card>
     </div>
   );
