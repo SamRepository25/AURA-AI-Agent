@@ -185,7 +185,7 @@ mod tests {
         assert_eq!(ConversationStore::list(&db,1,0).unwrap().len(),1);
         assert_eq!(ConversationStore::list(&db,10,1).unwrap().len(),1);
         assert!(ConversationStore::get(&db,"missing").is_err());
-        clean(&p);
+        drop(db);clean(&p);
     }
     #[test]
     fn message_persistence_latest_window_and_order(){
@@ -196,7 +196,7 @@ mod tests {
         let h=ConversationStore::history(&db,&c.id,2).unwrap();
         assert_eq!(h.len(),2);assert_eq!(h[0].id,a.id);assert_eq!(h[1].content,"Next");
         assert_eq!(a.metadata_json.as_deref(),Some(r#"{"origin":"local"}"#));
-        clean(&p);
+        drop(db);clean(&p);
     }
     #[test]
     fn rejects_invalid_roles_content_metadata_and_limits(){
@@ -212,6 +212,6 @@ mod tests {
         assert!(ConversationStore::list(&db,0,0).is_err());
         assert!(ConversationStore::history(&db,"missing",10).is_err());
         assert!(ConversationStore::append_message(&db,"missing","user","hello",None).is_err());
-        clean(&p);
+        drop(db);clean(&p);
     }
 }
