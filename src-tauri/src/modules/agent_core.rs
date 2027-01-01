@@ -36,7 +36,7 @@ impl AgentCore {
             state,
             autonomy_mode,
             emergency_stop_active,
-            milestone: "Milestone 1 — Foundation",
+            milestone: "Milestone 2 — Safe Tool Execution",
             active_modules: vec![
                 ModuleBoundaryStatus {
                     name: "Agent Core",
@@ -55,8 +55,8 @@ impl AgentCore {
                 },
                 ModuleBoundaryStatus {
                     name: "Tool Manager",
-                    status: "partial",
-                    summary: "Static registry and SQLite permission persistence active; execution dispatch in M2.",
+                    status: "implemented",
+                    summary: "Registered safe tools, strict persisted permissions, and Rust-only execution dispatch active.",
                 },
                 ModuleBoundaryStatus {
                     name: "Permission Engine",
@@ -85,8 +85,8 @@ impl AgentCore {
                 },
                 ModuleBoundaryStatus {
                     name: "Verification Engine",
-                    status: "planned",
-                    summary: "Verification contract defined; post-action verification arrives in M2.",
+                    status: "implemented",
+                    summary: "Tool results are checked against fresh SQLite state and validated system snapshots.",
                 },
                 ModuleBoundaryStatus {
                     name: "Activity Logger",

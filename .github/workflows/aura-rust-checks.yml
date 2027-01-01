@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/m2-step-3-conversation-approvals
+      - feature/m2-step-4-safe-tool-executor
   pull_request:
     branches:
       - main
@@ -25,7 +26,7 @@ jobs:
           components: rustfmt
 
       - name: Format new Rust modules
-        run: rustfmt --edition 2021 src-tauri/src/modules/conversation_store.rs src-tauri/src/modules/approval_manager.rs
+        run: rustfmt --edition 2021 src-tauri/src/modules/conversation_store.rs src-tauri/src/modules/approval_manager.rs src-tauri/src/modules/tool_executor.rs src-tauri/src/modules/verification_engine.rs src-tauri/src/modules/tool_manager.rs
 
       - name: Run Rust tests
         run: cargo test --manifest-path src-tauri/Cargo.toml

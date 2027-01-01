@@ -1,3 +1,4 @@
+use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 
 use crate::db::Database;
@@ -51,7 +52,7 @@ impl ToolManager {
                 category: "Windows",
                 description: "Read OS metadata, architecture, and runtime environment.",
                 risk: RiskLevel::ReadOnly,
-                status: ImplementationStatus::Partial,
+                status: ImplementationStatus::Implemented,
                 default_enabled: true,
                 always_requires_approval: false,
                 default_max_autonomy: AutonomyMode::Autonomous,
@@ -60,9 +61,9 @@ impl ToolManager {
                 id: "system.disk_usage",
                 name: "Disk Usage Check",
                 category: "Windows",
-                description: "Check free/total space on mounted local drives.",
+                description: "Check free and total capacity on mounted local drives.",
                 risk: RiskLevel::ReadOnly,
-                status: ImplementationStatus::Planned,
+                status: ImplementationStatus::Implemented,
                 default_enabled: true,
                 always_requires_approval: false,
                 default_max_autonomy: AutonomyMode::Autonomous,
@@ -126,12 +127,12 @@ impl ToolManager {
                 id: "memory.manage",
                 name: "Manage User Memory",
                 category: "Memory",
-                description: "Review, edit, and delete user-approved local memories.",
-                risk: RiskLevel::ModifyLocal,
+                description: "Read user-approved local memories (tool access is read-only).",
+                risk: RiskLevel::ReadOnly,
                 status: ImplementationStatus::Implemented,
                 default_enabled: true,
-                always_requires_approval: true,
-                default_max_autonomy: AutonomyMode::Assist,
+                always_requires_approval: false,
+                default_max_autonomy: AutonomyMode::Autonomous,
             },
             ToolDefinition {
                 id: "windows.run_command",
@@ -159,14 +160,26 @@ impl ToolManager {
                         [def.id],
                         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
                     )
-                    .ok();
+                    .optional()?;
 
                 let (enabled, requires_approval, max_autonomy_mode) = match row {
-                    Some((en, req, mode)) => (
-                        en != 0,
-                        req != 0 || def.always_requires_approval,
-                        mode.parse().unwrap_or(def.default_max_autonomy),
-                    ),
+                    Some((en, req, mode)) => {
+                        if !matches!(en, 0 | 1) || !matches!(req, 0 | 1) {
+                            return Err(crate::error::AuraError::Validation(
+                                "Stored tool permission flags are invalid.".into(),
+                            ));
+                        }
+                        let parsed_mode = mode.parse().map_err(|_| {
+                            crate::error::AuraError::Validation(
+                                "Stored tool autonomy mode is invalid.".into(),
+                            )
+                        })?;
+                        (
+                            en == 1,
+                            req == 1 || def.always_requires_approval,
+                            parsed_mode,
+                        )
+                    }
                     None => (
                         def.default_enabled,
                         def.always_requires_approval,
@@ -227,5 +240,43 @@ impl ToolManager {
             )?;
             Ok(())
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn database() -> (Database, PathBuf) {
+        let path = std::env::temp_dir().join(format!("aura_tool_manager_{}.db", uuid::Uuid::new_v4()));
+        (Database::open_at(&path).expect("database"), path)
+    }
+
+    fn cleanup(path: &PathBuf) {
+        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_file(path.with_extension("db-wal"));
+        let _ = std::fs::remove_file(path.with_extension("db-shm"));
+    }
+
+    #[test]
+    fn rejects_corrupt_persisted_permission_values_instead_of_falling_back() {
+        let (db, path) = database();
+        db.with_conn(|conn| {
+            // Simulate a damaged legacy database: bypass CHECK constraints only for
+            // this test write, then restore normal enforcement before reading it.
+            conn.pragma_update(None, "ignore_check_constraints", "ON")?;
+            conn.execute(
+                "UPDATE tool_permissions SET max_autonomy_mode = 'UNRECOGNISED' WHERE tool_id = 'system.info'",
+                [],
+            )?;
+            conn.pragma_update(None, "ignore_check_constraints", "OFF")?;
+            Ok(())
+        })
+        .unwrap();
+
+        assert!(ToolManager::list_with_permissions(&db).is_err());
+        drop(db);
+        cleanup(&path);
     }
 }
