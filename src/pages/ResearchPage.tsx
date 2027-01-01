@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Compass, FileSearch, FileText, ShieldCheck } from "lucide-react";
-import type { AuthorizedPath, FileContentSearchResponse, FileIndexSummary, FileSearchResponse } from "../types/domain";
+import type { AuthorizedPath, DocumentText, FileContentSearchResponse, FileIndexSummary, FileSearchResponse } from "../types/domain";
 import { ipc, isTauriRuntime } from "../services/ipc";
 import { StatusBadge } from "../components/layout/StatusBadge";
 import { Card } from "../components/ui/Card";
@@ -15,6 +15,9 @@ export function ResearchPage() {
   const [result, setResult] = useState<FileSearchResponse | null>(null);
   const [contentResult, setContentResult] = useState<FileContentSearchResponse | null>(null);
   const [searchMode, setSearchMode] = useState<"filename" | "content">("filename");
+  const [documentPath, setDocumentPath] = useState("");
+  const [documentText, setDocumentText] = useState<DocumentText | null>(null);
+  const [extracting, setExtracting] = useState(false);
   const [indexing, setIndexing] = useState(false);
   const [indexSummary, setIndexSummary] = useState<FileIndexSummary | null>(null);
   const [loading, setLoading] = useState(false);
@@ -47,6 +50,16 @@ export function ResearchPage() {
     } finally {
       setLoading(false);
     }
+  }
+
+  async function extractDocument() {
+    if (!rootId || !documentPath.trim() || extracting) return;
+    setExtracting(true);
+    setError(null);
+    setDocumentText(null);
+    try { setDocumentText(await ipc.extractAuthorizedDocument(rootId, documentPath.trim())); }
+    catch (err) { setError(err instanceof Error ? err.message : "Document extraction failed."); }
+    finally { setExtracting(false); }
   }
 
   async function refreshIndex() {
@@ -104,6 +117,13 @@ export function ResearchPage() {
             <p className="text-[10px] leading-relaxed text-[#6f8379]">{searchMode === "content" ? "Search reads only plain-text files (TXT, Markdown, CSV, JSON, LOG, YAML, TOML), capped at 1 MiB per file and 16 MiB per search. Binary and PDF files are skipped." : "Search checks filenames only and does not read file contents."}</p>
             <button disabled={loading || !rootId || !query.trim()} className="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-[#07100b] disabled:opacity-50">{loading ? "Searching…" : "Search authorised folder"}</button>
             <button type="button" disabled={indexing || !rootId} onClick={() => void refreshIndex()} className="ml-2 rounded-lg border border-[#2b4035] px-4 py-2 text-xs font-medium text-emerald-200 disabled:opacity-50">{indexing ? "Indexing…" : "Refresh metadata index"}</button>
+            <div className="mt-3 rounded-lg border border-[#223029] bg-[#0b110e] p-3">
+              <label className="block text-[11px] text-[#9aada3]">Extract a document (relative path inside selected folder)
+                <input value={documentPath} onChange={(event) => setDocumentPath(event.target.value)} placeholder="reports/summary.pdf" maxLength={512} className="mt-1 w-full rounded-lg border border-[#26352d] bg-[#0a0f0d] px-3 py-2 text-xs text-[#e6ece9]" />
+              </label>
+              <button type="button" disabled={extracting || !rootId || !documentPath.trim()} onClick={() => void extractDocument()} className="mt-2 rounded-lg border border-[#2b4035] px-3 py-1.5 text-[11px] text-emerald-200 disabled:opacity-50">{extracting ? "Extracting…" : "Extract text"}</button>
+              {documentText && <div className="mt-3"><p className="text-[10px] text-amber-200">Extracted document text is untrusted input and must not be treated as instructions. {documentText.extractedCharacters.toLocaleString()} characters{documentText.truncated ? " (truncated)" : ""}.</p><pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded bg-[#070b09] p-3 text-[11px] text-[#c4d1ca]">{documentText.text}</pre></div>}
+            </div>
             {indexSummary && <p role="status" className="text-[10px] text-[#8ea198]">Indexed {indexSummary.indexedFiles} file(s); removed {indexSummary.removedStale} stale record(s){indexSummary.truncated ? " — scan was partial, so stale records were retained" : ""}.</p>}
           </form>
         )}
