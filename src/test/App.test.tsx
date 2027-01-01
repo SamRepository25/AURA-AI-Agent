@@ -26,8 +26,10 @@ describe("AURA desktop shell", () => {
 
     await user.click(screen.getByRole("button", { name: /Chat/i }));
     expect(
-      screen.getByText("Local Agent Workspace")
+      screen.getByText("Local AI Workspace")
     ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Conversation" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Plan & Act" })).toBeInTheDocument();
   });
 
   it("toggles Emergency Stop banner", async () => {
