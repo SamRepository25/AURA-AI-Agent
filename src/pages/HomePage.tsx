@@ -45,6 +45,7 @@ export function HomePage({
   }, [desktopConnected]);
 
   const formatBytes = (value: number | null) => value === null ? "Not reported" : `${(value / (1024 ** 3)).toFixed(1)} GB`;
+  const formatCpuTime = (value: number | null) => value === null ? "Not reported" : `${(value / 10_000_000 / 3600).toFixed(1)} h`;
 
   return (
     <div className="space-y-6">
@@ -155,10 +156,12 @@ export function HomePage({
           <StatusBadge label={resources ? "Snapshot available" : "Checking"} tone={resources ? "emerald" : "slate"} />
         </div>
         {resourceError ? <p role="alert" className="text-xs text-red-200">{resourceError}</p> : (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <div className="rounded-lg border border-[#1d2a24] bg-[#0a0e0d] p-3"><p className="text-[10px] text-[#7c9086]">Physical RAM</p><p className="mt-1 text-sm font-semibold text-[#dce7e0]">{resources ? formatBytes(resources.totalMemoryBytes) : "Loading…"}</p><p className="text-[10px] text-[#6f8379]">{resources?.memoryLoadPercent == null ? "Usage not reported" : `${resources.memoryLoadPercent}% in use`}</p></div>
             <div className="rounded-lg border border-[#1d2a24] bg-[#0a0e0d] p-3"><p className="text-[10px] text-[#7c9086]">Available RAM</p><p className="mt-1 text-sm font-semibold text-[#dce7e0]">{resources ? formatBytes(resources.availableMemoryBytes) : "Loading…"}</p></div>
             <div className="rounded-lg border border-[#1d2a24] bg-[#0a0e0d] p-3"><p className="text-[10px] text-[#7c9086]">Battery</p><p className="mt-1 text-sm font-semibold text-[#dce7e0]">{resources?.batteryPercent == null ? "Not reported" : `${resources.batteryPercent}%`}</p><p className="text-[10px] text-[#6f8379]">{resources?.batteryStatus?.replaceAll("_", " ") ?? "No battery status"}</p></div>
+            <div className="rounded-lg border border-[#1d2a24] bg-[#0a0e0d] p-3"><p className="text-[10px] text-[#7c9086]">CPU kernel time</p><p className="mt-1 text-sm font-semibold text-[#dce7e0]">{formatCpuTime(resources?.cpuKernel100ns ?? null)}</p><p className="text-[10px] text-[#6f8379]">Cumulative since boot</p></div>
+            <div className="rounded-lg border border-[#1d2a24] bg-[#0a0e0d] p-3"><p className="text-[10px] text-[#7c9086]">CPU user time</p><p className="mt-1 text-sm font-semibold text-[#dce7e0]">{formatCpuTime(resources?.cpuUser100ns ?? null)}</p><p className="text-[10px] text-[#6f8379]">Cumulative since boot</p></div>
             <div className="rounded-lg border border-[#1d2a24] bg-[#0a0e0d] p-3"><p className="text-[10px] text-[#7c9086]">GPU telemetry</p><p className="mt-1 text-sm font-semibold text-[#dce7e0]">Not reported</p><p className="text-[10px] text-[#6f8379]">No GPU driver query is performed</p></div>
           </div>
         )}
