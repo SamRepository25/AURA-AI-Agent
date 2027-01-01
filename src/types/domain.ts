@@ -229,3 +229,13 @@ export interface ResourceSnapshot {
   cpuUser100ns: number | null;
   sampledAt: string;
 }
+
+export interface DocumentText {
+  rootId: string;
+  relativePath: string;
+  fileSizeBytes: number;
+  extractedCharacters: number;
+  text: string;
+  truncated: boolean;
+  untrustedContent: boolean;
+}
