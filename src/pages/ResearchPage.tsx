@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Compass, FileSearch, FileText, ShieldCheck } from "lucide-react";
-import type { AuthorizedPath, DocumentText, FileContentSearchResponse, FileIndexSummary, FileSearchResponse } from "../types/domain";
+import type { AuthorizedPath, DocumentText, FileContentSearchResponse, FileIndexSummary, FileOperationPreview, FileOperationResult, FileSearchResponse } from "../types/domain";
 import { ipc, isTauriRuntime } from "../services/ipc";
 import { StatusBadge } from "../components/layout/StatusBadge";
 import { Card } from "../components/ui/Card";
@@ -16,6 +16,12 @@ export function ResearchPage() {
   const [contentResult, setContentResult] = useState<FileContentSearchResponse | null>(null);
   const [searchMode, setSearchMode] = useState<"filename" | "content">("filename");
   const [documentPath, setDocumentPath] = useState("");
+  const [fileOperation, setFileOperation] = useState<FileOperationPreview["operation"]>("copy");
+  const [operationSource, setOperationSource] = useState("");
+  const [operationDestination, setOperationDestination] = useState("");
+  const [operationPreview, setOperationPreview] = useState<FileOperationPreview | null>(null);
+  const [operationResult, setOperationResult] = useState<FileOperationResult | null>(null);
+  const [operationBusy, setOperationBusy] = useState(false);
   const [documentText, setDocumentText] = useState<DocumentText | null>(null);
   const [extracting, setExtracting] = useState(false);
   const [indexing, setIndexing] = useState(false);
@@ -50,6 +56,25 @@ export function ResearchPage() {
     } finally {
       setLoading(false);
     }
+  }
+
+  async function createOperationPreview() {
+    if (!rootId || !operationSource.trim() || !operationDestination.trim() || operationBusy) return;
+    setOperationBusy(true); setError(null); setOperationPreview(null); setOperationResult(null);
+    try { setOperationPreview(await ipc.previewFileOperation(rootId, fileOperation, operationSource.trim(), operationDestination.trim())); }
+    catch (err) { setError(err instanceof Error ? err.message : "Could not create file operation preview."); }
+    finally { setOperationBusy(false); }
+  }
+
+  async function approveAndExecuteOperation() {
+    if (!operationPreview || operationBusy) return;
+    setOperationBusy(true); setError(null);
+    try {
+      await ipc.approveToolRequest(operationPreview.approvalId);
+      setOperationResult(await ipc.executeApprovedFileOperation(operationPreview.approvalId));
+      setOperationPreview(null);
+    } catch (err) { setError(err instanceof Error ? err.message : "Approved file operation failed."); }
+    finally { setOperationBusy(false); }
   }
 
   async function extractDocument() {
@@ -117,6 +142,18 @@ export function ResearchPage() {
             <p className="text-[10px] leading-relaxed text-[#6f8379]">{searchMode === "content" ? "Search reads only plain-text files (TXT, Markdown, CSV, JSON, LOG, YAML, TOML), capped at 1 MiB per file and 16 MiB per search. Binary and PDF files are skipped." : "Search checks filenames only and does not read file contents."}</p>
             <button disabled={loading || !rootId || !query.trim()} className="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-[#07100b] disabled:opacity-50">{loading ? "Searching…" : "Search authorised folder"}</button>
             <button type="button" disabled={indexing || !rootId} onClick={() => void refreshIndex()} className="ml-2 rounded-lg border border-[#2b4035] px-4 py-2 text-xs font-medium text-emerald-200 disabled:opacity-50">{indexing ? "Indexing…" : "Refresh metadata index"}</button>
+            <div className="mt-3 rounded-lg border border-[#223029] bg-[#0b110e] p-3">
+              <h3 className="text-xs font-semibold text-[#e6ece9]">Preview-first file operations</h3>
+              <p className="mt-1 text-[10px] text-[#82968c]">Single-file copy, move, or rename inside a writable authorised folder. The destination folder must already exist; destructive execution requires explicit approval.</p>
+              <div className="mt-2 grid gap-2 md:grid-cols-3">
+                <select aria-label="File operation" value={fileOperation} onChange={(event) => setFileOperation(event.target.value as FileOperationPreview["operation"])} className="rounded-lg border border-[#26352d] bg-[#0a0f0d] px-2 py-2 text-xs text-[#e6ece9]"><option value="copy">Copy</option><option value="move">Move</option><option value="rename">Rename</option></select>
+                <input aria-label="Source relative path" value={operationSource} onChange={(event) => setOperationSource(event.target.value)} placeholder="source/report.txt" className="rounded-lg border border-[#26352d] bg-[#0a0f0d] px-2 py-2 text-xs text-[#e6ece9]" />
+                <input aria-label="Destination relative path" value={operationDestination} onChange={(event) => setOperationDestination(event.target.value)} placeholder="archive/report.txt" className="rounded-lg border border-[#26352d] bg-[#0a0f0d] px-2 py-2 text-xs text-[#e6ece9]" />
+              </div>
+              <button type="button" disabled={operationBusy || !operationSource.trim() || !operationDestination.trim()} onClick={() => void createOperationPreview()} className="mt-2 rounded-lg border border-[#2b4035] px-3 py-1.5 text-[11px] text-emerald-200 disabled:opacity-50">{operationBusy ? "Working…" : "Create preview"}</button>
+              {operationPreview && <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3"><p className="text-xs font-semibold text-amber-100">Approval required — review exact operation</p><p className="mt-1 text-[11px] text-[#d6e0da]">{operationPreview.operation.toUpperCase()} {operationPreview.sourceRelative} → {operationPreview.destinationRelative}</p><p className="mt-1 text-[10px] text-[#91a49a]">Folder: {operationPreview.rootLabel} · {operationPreview.sourceSizeBytes.toLocaleString()} bytes · Expires {new Date(operationPreview.approvalExpiresAt).toLocaleString()}</p><button type="button" disabled={operationBusy} onClick={() => void approveAndExecuteOperation()} className="mt-2 rounded-lg bg-amber-500 px-3 py-1.5 text-[11px] font-semibold text-[#1a1002] disabled:opacity-50">Approve and execute</button></div>}
+              {operationResult && <p role="status" className="mt-2 text-[11px] text-emerald-300">Completed {operationResult.operation}: {operationResult.destinationRelative} ({operationResult.bytesAffected.toLocaleString()} bytes).</p>}
+            </div>
             <div className="mt-3 rounded-lg border border-[#223029] bg-[#0b110e] p-3">
               <label className="block text-[11px] text-[#9aada3]">Extract a document (relative path inside selected folder)
                 <input value={documentPath} onChange={(event) => setDocumentPath(event.target.value)} placeholder="reports/summary.pdf" maxLength={512} className="mt-1 w-full rounded-lg border border-[#26352d] bg-[#0a0f0d] px-3 py-2 text-xs text-[#e6ece9]" />
