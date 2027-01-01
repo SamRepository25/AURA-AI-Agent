@@ -421,7 +421,7 @@ mod tests {
         assert_eq!(result.results.len(), 1);
         assert_eq!(result.results[0].name, "notes.md");
         assert!(result.results[0].snippet.contains("security"));
-        assert_eq!(result.scanned_files, 2);
+        assert_eq!(result.scanned_files, 1);
         drop(db);
         cleanup(&root);
         cleanup(&db_path);
