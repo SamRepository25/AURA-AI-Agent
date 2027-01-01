@@ -82,6 +82,29 @@ impl AgentRunStore {
         })?;
         ids.iter().map(|id| Self::get(db, id)).collect()
     }
+    pub fn record_approved_step(
+        db: &Database,
+        approval: &crate::modules::approval_manager::Approval,
+        execution: crate::modules::tool_executor::ToolExecutionResult,
+    ) -> AuraResult<StoredAgentRun> {
+        if approval.status != crate::modules::approval_manager::ApprovalStatus::Executed {
+            return Err(AuraError::PermissionDenied("Approval must be consumed before recording execution.".into()));
+        }
+        let run_id = approval.run_id.as_deref().ok_or_else(|| AuraError::Validation("Approval is not attached to an agent run.".into()))?;
+        let mut stored = Self::get(db, run_id)?;
+        if stored.status != "awaiting_approval" || execution.status != crate::modules::tool_executor::ExecutionStatus::Completed {
+            return Err(AuraError::PermissionDenied("Agent run is not ready to continue.".into()));
+        }
+        let step = stored.result.step_results.iter_mut()
+            .find(|step| step.index == approval.step_index as usize && step.tool_id == approval.tool_id)
+            .ok_or_else(|| AuraError::PermissionDenied("Approval does not match a paused plan step.".into()))?;
+        step.result = Some(execution);
+        step.error = None;
+        Self::save(db, &stored.goal, &stored.model_name, stored.autonomy_mode, &stored.result)?;
+        stored = Self::get(db, run_id)?;
+        Ok(stored)
+    }
+
 }
 
 fn status_name(result: &AgentRunResult) -> &'static str {
