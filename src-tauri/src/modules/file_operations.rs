@@ -165,6 +165,14 @@ impl FileOperationManager {
         if !destination_metadata.is_file() || destination_metadata.len() != expected_size {
             return Err(AuraError::Internal("File operation result did not pass destination verification.".into()));
         }
+        if sha256_file(&destination_path)? != expected_sha256 {
+            if operation == "copy" {
+                let _ = std::fs::remove_file(&destination_path);
+            } else {
+                let _ = std::fs::rename(&destination_path, &source_path);
+            }
+            return Err(AuraError::PermissionDenied("File contents changed during the operation; rollback was attempted.".into()));
+        }
         if operation != "copy" && source_path.exists() {
             return Err(AuraError::Internal("Moved source still exists after file operation.".into()));
         }
