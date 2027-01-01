@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use crate::db::Database;
 use crate::error::{AuraError, AuraResult};
-use crate::modules::approval_manager::{Approval, ApprovalManager, ApprovalRisk, NewApproval};
+use crate::modules::approval_manager::{ApprovalManager, ApprovalRisk, NewApproval};
 use crate::modules::permission_engine::{AutonomyMode, PermissionDecision, PermissionEngine};
 use crate::modules::tool_manager::ToolManager;
 
