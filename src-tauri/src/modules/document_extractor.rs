@@ -33,7 +33,7 @@ impl DocumentExtractor {
         let relative = Path::new(relative_path);
         if relative.as_os_str().is_empty()
             || relative.is_absolute()
-            || relative.components().any(|part| matches!(part, Component::ParentDir | Component::RootDir | Component::Prefix(_)))
+            || relative.components().any(|part| matches!(part, Component::ParentDir | Component::RootDir | Component::Prefix(_) | Component::CurDir))
         {
             return Err(AuraError::Validation("Document path must be relative to an authorised directory.".into()));
         }
@@ -44,6 +44,10 @@ impl DocumentExtractor {
         let root = PathBuf::from(root_text).canonicalize()
             .map_err(|_| AuraError::PermissionDenied("Authorised directory is unavailable.".into()))?;
         let candidate = root.join(relative);
+        let link_metadata = std::fs::symlink_metadata(&candidate)?;
+        if link_metadata.file_type().is_symlink() || !link_metadata.is_file() {
+            return Err(AuraError::PermissionDenied("Document must be a regular file, not a symlink.".into()));
+        }
         let canonical = candidate.canonicalize()
             .map_err(|_| AuraError::NotFound("Document not found.".into()))?;
         if !canonical.starts_with(&root) || !canonical.is_file() {
