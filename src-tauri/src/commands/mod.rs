@@ -388,6 +388,26 @@ pub fn remove_authorized_path(id: String, state: State<'_, AppState>) -> Result<
 }
 
 #[tauri::command]
+pub fn search_authorized_content(
+    root_id: String,
+    query: String,
+    max_results: Option<usize>,
+    state: State<'_, AppState>,
+) -> Result<crate::modules::file_intelligence::FileContentSearchResponse, String> {
+    let result = FileIntelligence::search_text(&state.db, &root_id, &query, max_results.unwrap_or(50))
+        .map_err(String::from)?;
+    let _ = ActivityLogger::record(
+        &state.db,
+        "File Intelligence",
+        "files.search_content",
+        "info",
+        "success",
+        &format!("Text search in authorised root {} returned {} result(s); {} text file(s) scanned.", root_id, result.results.len(), result.scanned_files),
+    );
+    Ok(result)
+}
+
+#[tauri::command]
 pub fn search_authorized_filenames(
     root_id: String,
     query: String,
