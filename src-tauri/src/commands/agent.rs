@@ -5,7 +5,8 @@ use crate::error::AuraError;
 use crate::modules::agent_core::{AgentCore, AgentRunResult};
 use crate::modules::agent_run_store::{AgentRunStore, StoredAgentRun};
 use crate::modules::approval_manager::{Approval, ApprovalManager};
-use crate::modules::tool_executor::{ToolExecutionResult, ToolExecutor};
+use crate::modules::file_operations::FileOperationManager;
+use crate::modules::tool_executor::{ExecutionStatus, ToolExecutionResult, ToolExecutor};
 use crate::modules::permission_engine::AutonomyMode;
 use crate::state::AppState;
 
@@ -108,6 +109,22 @@ pub fn execute_approved_tool(approval_id: String, state: State<'_, AppState>) ->
     let approval = ApprovalManager::get(&state.db, &approval_id).map_err(String::from)?;
     let arguments: serde_json::Value = serde_json::from_str(&approval.args_json)
         .map_err(|_| AuraError::Validation("Stored approval arguments are invalid.".into()).to_string())?;
+    if approval.tool_id == "files.organize" {
+        let file_result = FileOperationManager::execute_approved(
+            &state.db,
+            state.active_autonomy_mode(),
+            state.is_emergency_stopped(),
+            &approval.id,
+        ).map_err(String::from)?;
+        let consumed = ApprovalManager::get(&state.db, &approval.id).map_err(String::from)?;
+        return Ok(ToolExecutionResult {
+            tool_id: "files.organize".into(),
+            status: ExecutionStatus::Completed,
+            output: Some(serde_json::to_value(file_result).map_err(String::from)?),
+            approval: Some(consumed),
+            verification: None,
+        });
+    }
     if let Some(run_id) = approval.run_id.as_deref() {
         match AgentRunStore::get(&state.db, run_id) {
             Ok(stored) => {
