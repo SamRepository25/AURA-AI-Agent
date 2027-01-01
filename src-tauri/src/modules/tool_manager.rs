@@ -242,3 +242,36 @@ impl ToolManager {
         })
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn database() -> (Database, PathBuf) {
+        let path = std::env::temp_dir().join(format!("aura_tool_manager_{}.db", uuid::Uuid::new_v4()));
+        (Database::open_at(&path).expect("database"), path)
+    }
+
+    fn cleanup(path: &PathBuf) {
+        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_file(path.with_extension("db-wal"));
+        let _ = std::fs::remove_file(path.with_extension("db-shm"));
+    }
+
+    #[test]
+    fn rejects_corrupt_persisted_permission_values_instead_of_falling_back() {
+        let (db, path) = database();
+        db.with_conn(|conn| {
+            conn.execute(
+                "UPDATE tool_permissions SET max_autonomy_mode = 'UNRECOGNISED' WHERE tool_id = 'system.info'",
+                [],
+            )?;
+            Ok(())
+        }).unwrap();
+        assert!(ToolManager::list_with_permissions(&db).is_err());
+        drop(db);
+        cleanup(&path);
+    }
+}
