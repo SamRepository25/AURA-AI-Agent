@@ -8,6 +8,7 @@ import type {
   AuthorizedPath,
   AutonomyMode,
   DashboardSnapshot,
+  DocumentText,
   MemoryRecord,
   OllamaStatus,
   TaskRecord,
@@ -107,6 +108,8 @@ export const ipc = {
     }),
   refreshAuthorizedFileIndex: (rootId: string) =>
     callBackend<FileIndexSummary>("refresh_authorized_file_index", { rootId }),
+  extractAuthorizedDocument: (rootId: string, relativePath: string) =>
+    callBackend<DocumentText>("extract_authorized_document", { rootId, relativePath }),
 };
 
 export function createBrowserPreviewSnapshot(): DashboardSnapshot {
