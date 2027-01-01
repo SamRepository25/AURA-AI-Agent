@@ -60,6 +60,7 @@ export const ipc = {
   cancelAgentRun: (runId: string) => callBackend<boolean>("cancel_agent_run", { runId }),
   listRecoverableAgentRuns: () => callBackend<StoredAgentRun[]>("list_recoverable_agent_runs"),
   getStoredAgentRun: (runId: string) => callBackend<StoredAgentRun>("get_stored_agent_run", { runId }),
+  resumeAgentRun: (runId: string, approvalId: string) => callBackend<AgentRunResult>("resume_agent_run", { runId, approvalId }),
   getDashboardSnapshot: () => callBackend<DashboardSnapshot>("get_dashboard_snapshot"),
   getSystemResources: () => callBackend<ResourceSnapshot>("get_system_resources"),
   checkOllamaStatus: (endpoint?: string) =>
