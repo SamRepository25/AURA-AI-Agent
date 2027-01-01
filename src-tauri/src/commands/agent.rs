@@ -66,7 +66,7 @@ pub async fn chat_with_ollama(
     let endpoint = state.get_setting("ollama_endpoint", "http://127.0.0.1:11434").map_err(String::from)?;
     let model = state.get_setting("selected_model", "").map_err(String::from)?;
     if model.trim().is_empty() {
-        return Err(AuraError::ModelNotSelected.into()).into();
+        return Err(AuraError::ModelNotSelected.into());
     }
     let mut request_messages = Vec::with_capacity(messages.len() + 1);
     request_messages.push(ChatMessage {
