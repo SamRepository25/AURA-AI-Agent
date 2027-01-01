@@ -21,6 +21,8 @@ jobs:
 
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
 
       - name: Format new Rust modules
         run: rustfmt --edition 2021 src-tauri/src/modules/conversation_store.rs src-tauri/src/modules/approval_manager.rs
