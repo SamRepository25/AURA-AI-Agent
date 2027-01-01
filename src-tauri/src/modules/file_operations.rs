@@ -229,6 +229,11 @@ mod tests {
     #[test]
     fn preview_requires_writable_root_and_rejects_traversal() {
         let (db, base, id, _) = setup(false);
+        assert!(FileOperationManager::preview(&db, AutonomyMode::Ask, false, &id, "move", "source.txt", "ask.txt").is_err());
+        assert!(FileOperationManager::preview(&db, AutonomyMode::Assist, true, &id, "move", "source.txt", "stopped.txt").is_err());
+        ToolManager::update_permission(&db, "files.organize", false, true, AutonomyMode::Assist).unwrap();
+        assert!(FileOperationManager::preview(&db, AutonomyMode::Assist, false, &id, "move", "source.txt", "disabled.txt").is_err());
+        ToolManager::update_permission(&db, "files.organize", true, true, AutonomyMode::Assist).unwrap();
         assert!(FileOperationManager::preview(&db, AutonomyMode::Assist, false, &id, "move", "../source.txt", "dest.txt").is_err());
         assert!(FileOperationManager::preview(&db, AutonomyMode::Assist, false, &id, "move", "source.txt", "dest.txt").is_ok());
         drop(db);
