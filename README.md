@@ -93,3 +93,25 @@ D:\Projects\AURA\
         ├── db/           # SQLite schema & connection management
         └── modules/      # 11 independent core architecture modules
 ```
+
+
+---
+
+## Milestone 2 — Core Agent Integration
+
+Milestone 2 connects the local Ollama planner to the Rust agent orchestration layer and the React chat workspace.
+
+| Step | Scope | Status |
+| --- | --- | --- |
+| 1 | Versioned approvals migration and typed errors | Implemented |
+| 2 | Hardened loopback Ollama manager and bounded streaming | Implemented |
+| 3 | Conversation storage and single-use approval manager | Implemented |
+| 4 | Safe Rust tool execution and outcome verification | Implemented |
+| 5 | Validated planner, agent orchestration, and cancellation registry | Implemented |
+| 6 | Tauri agent IPC, streaming events, cancellation, and approval commands | Implemented in integration branch |
+| 7 | React local-agent chat and approval controls | Implemented in integration branch |
+| 8 | CI, documentation, and release validation | In progress |
+
+The agent UI uses Tauri IPC in the desktop runtime. Browser preview mode does not simulate model execution. Agent plans are validated in Rust, and tool execution remains constrained by the Rust allow-list, autonomy policy, approval records, and verification engine.
+
+The first run requires Ollama to be installed and running locally, with a model selected in Settings. AURA does not automatically download models or use cloud inference.

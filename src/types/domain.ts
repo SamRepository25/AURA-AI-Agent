@@ -135,3 +135,35 @@ export interface IpcErrorPayload {
   code: string;
   message: string;
 }
+
+export interface AgentPlanStep {
+  index: number;
+  description: string;
+  toolId: string;
+  arguments: Record<string, unknown>;
+  requiresApproval: boolean;
+  verificationHint: string | null;
+}
+
+export interface AgentRunResult {
+  runId: string;
+  status: "planned" | "completed" | "awaiting_approval" | "cancelled" | "halted" | "failed";
+  plan: { goal: string; steps: AgentPlanStep[]; rationale: string };
+  stepResults: Array<{ index: number; toolId: string; result: unknown | null; error: string | null }>;
+  summary: string;
+}
+
+export type AgentEvent =
+  | { type: "started"; runId: string }
+  | { type: "delta"; text: string }
+  | { type: "completed"; result: AgentRunResult }
+  | { type: "failed"; message: string };
+
+export interface PendingApproval {
+  id: string;
+  tool_id: string;
+  reason: string;
+  risk_level: string;
+  status: "pending" | "approved" | "rejected" | "executed" | "expired" | "cancelled";
+  expires_at: string;
+}

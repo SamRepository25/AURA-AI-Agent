@@ -26,7 +26,7 @@ describe("AURA desktop shell", () => {
 
     await user.click(screen.getByRole("button", { name: /Chat/i }));
     expect(
-      screen.getByText("Streaming chat lands in Milestone 2")
+      screen.getByText("Local Agent Workspace")
     ).toBeInTheDocument();
   });
 
