@@ -179,7 +179,7 @@ impl ToolManager {
                             req == 1 || def.always_requires_approval,
                             parsed_mode,
                         )
-                    },
+                    }
                     None => (
                         def.default_enabled,
                         def.always_requires_approval,
@@ -243,7 +243,6 @@ impl ToolManager {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -264,12 +263,18 @@ mod tests {
     fn rejects_corrupt_persisted_permission_values_instead_of_falling_back() {
         let (db, path) = database();
         db.with_conn(|conn| {
+            // Simulate a damaged legacy database: bypass CHECK constraints only for
+            // this test write, then restore normal enforcement before reading it.
+            conn.pragma_update(None, "ignore_check_constraints", "ON")?;
             conn.execute(
                 "UPDATE tool_permissions SET max_autonomy_mode = 'UNRECOGNISED' WHERE tool_id = 'system.info'",
                 [],
             )?;
+            conn.pragma_update(None, "ignore_check_constraints", "OFF")?;
             Ok(())
-        }).unwrap();
+        })
+        .unwrap();
+
         assert!(ToolManager::list_with_permissions(&db).is_err());
         drop(db);
         cleanup(&path);
