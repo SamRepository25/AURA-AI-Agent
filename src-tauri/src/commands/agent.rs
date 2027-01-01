@@ -153,8 +153,11 @@ pub fn resume_agent_run(run_id: String, approval_id: String, state: State<'_, Ap
         return Err(AuraError::PermissionDenied("This agent run is not awaiting approval.".into()).into());
     }
     let mut cancel_rx = state.cancellation_registry.register_existing(&run_id).map_err(String::from)?;
-    AgentRunStore::claim_resume(&state.db, &run_id, &approval_id).map_err(String::from)?;
-    let result = AgentCore::resume_after_approval(
+    if let Err(error) = AgentRunStore::claim_resume(&state.db, &run_id, &approval_id) {
+        let _ = state.cancellation_registry.finish(&run_id);
+        return Err(String::from(error));
+    }
+    let resumed = AgentCore::resume_after_approval(
         &state.db,
         stored.result,
         approval.step_index as usize,
@@ -162,8 +165,9 @@ pub fn resume_agent_run(run_id: String, approval_id: String, state: State<'_, Ap
         &state.emergency_stop,
         &run_id,
         &mut cancel_rx,
-    ).map_err(String::from)?;
+    );
     let _ = state.cancellation_registry.finish(&run_id);
+    let result = resumed.map_err(String::from)?;
     AgentRunStore::save(&state.db, &stored.goal, &stored.model_name, state.active_autonomy_mode(), &result).map_err(String::from)?;
     Ok(result)
 }
