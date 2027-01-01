@@ -58,14 +58,10 @@ impl VerificationEngine {
             }
             ("tasks.manage", "list") => {
                 let current = TaskEngine::list(db)?;
-                let expected = current.iter().take(200).map(|task| task.id.as_str()).collect::<Vec<_>>();
-                let listed = output.get("tasks").and_then(Value::as_array);
-                let valid = listed.is_some_and(|items| {
-                    let returned = items.iter()
-                        .filter_map(|item| item.get("id").and_then(Value::as_str))
-                        .collect::<Vec<_>>();
-                    returned == expected
-                });
+                let expected = serde_json::to_value(
+                    current.into_iter().take(200).collect::<Vec<_>>()
+                )?;
+                let valid = output.get("tasks") == Some(&expected);
                 checks.push("Every returned task ID exists in the current SQLite task store.".into());
                 valid
             }
@@ -98,15 +94,9 @@ impl VerificationEngine {
                     .into_iter()
                     .filter(|memory| memory.approved)
                     .take(200)
-                    .map(|memory| memory.id)
                     .collect::<Vec<_>>();
-                let listed = output.get("memories").and_then(Value::as_array);
-                let valid = listed.is_some_and(|items| {
-                    let returned = items.iter()
-                        .filter_map(|item| item.get("id").and_then(Value::as_str))
-                        .collect::<Vec<_>>();
-                    returned == current.iter().map(String::as_str).collect::<Vec<_>>()
-                });
+                let expected = serde_json::to_value(current)?;
+                let valid = output.get("memories") == Some(&expected);
                 checks.push("Returned memory IDs match the current SQLite memory store.".into());
                 valid
             }
