@@ -12,18 +12,18 @@ No cloud AI services or paid API keys are required. All application data stays l
 | --- | --- | --- |
 | Tauri 2 + React + TS + Tailwind v4 shell | **Implemented** | Dark obsidian UI with restrained emerald accents, 9-section nav, keyboard shortcuts (`Ctrl+1..9`, `Ctrl+Shift+X`). |
 | Rust backend & SQLite database | **Implemented (source ready)** | WAL-mode SQLite schema (`settings`, `conversations`, `messages`, `memories`, `tasks`, `activity_log`, `tool_permissions`, `authorized_paths`). Requires Rust + MSVC Build Tools installed locally to compile. |
-| Agent Core (`modules/agent_core.rs`) | **Partial** | Status reporting, module boundaries, emergency stop flag; LLM reasoning loop scheduled for Milestone 2. |
-| Planner (`modules/planner.rs`) | **Planned** | Plan step & execution plan types defined; goal decomposition in Milestone 2. |
-| Model Manager (`modules/model_manager.rs`) | **Implemented** | Loopback-only endpoint guard, Ollama health check (`/api/tags`, `/api/version`), model listing. Streaming chat in Milestone 2. |
-| Tool Manager (`modules/tool_manager.rs`) | **Partial** | Static tool registry & SQLite-backed permission matrix; runtime tool dispatch in Milestone 2. |
+| Agent Core (`modules/agent_core.rs`) | **Implemented (M2)** | Local planning, permission-gated execution, verification, and cooperative cancellation. Approval-resume workflow remains an audit follow-up. |
+| Planner (`modules/planner.rs`) | **Implemented (M2)** | Bounded JSON planning with strict Rust validation against the registered tool allow-list. |
+| Model Manager (`modules/model_manager.rs`) | **Implemented (M2)** | Loopback-only endpoint guard, Ollama health checks, model listing, and bounded streaming chat. |
+| Tool Manager (`modules/tool_manager.rs`) | **Implemented (M2 safe subset)** | SQLite-backed permissions and Rust dispatch for system info, disk usage, task management, and read-only approved-memory listing. |
 | Permission Engine (`modules/permission_engine.rs`) | **Implemented** | `ASK` / `ASSIST` / `AUTONOMOUS` policy enforced in Rust outside the LLM. High-risk categories (`destructive`, `external_comm`, `system_sensitive`) always require approval. |
 | Memory Manager (`modules/memory_manager.rs`) | **Implemented** | Full SQLite CRUD for user-controlled memories. |
 | File Intelligence (`modules/file_intelligence.rs`) | **Partial** | Authorised-directory allow-list, absolute-path & traversal (`..`) guards. File/content/PDF search in Milestone 3. |
-| Windows Agent (`modules/windows_agent.rs`) | **Partial** | Read-only OS/arch/data-path snapshot. Disk usage & approved command runner planned with explicit approval gate. |
+| Windows Agent (`modules/windows_agent.rs`) | **Partial** | Read-only OS/architecture/data-path snapshot; broader Windows telemetry and command tools remain future work. |
 | Task Engine (`modules/task_engine.rs`) | **Implemented** | Persistent SQLite task CRUD and status transitions. Multi-step execution in Milestone 2. |
-| Verification Engine (`modules/verification_engine.rs`) | **Planned** | Outcome verification contract defined; concrete verifiers in Milestone 2. |
+| Verification Engine (`modules/verification_engine.rs`) | **Implemented (M2 safe subset)** | Verifies supported system snapshots, disk usage, task mutations, and approved-memory results. |
 | Activity Logger (`modules/activity_logger.rs`) | **Implemented** | Persistent SQLite execution & security audit log. |
-| Streaming Chat & Automations | **Planned** | Chat streaming in Milestone 2; Automations & Research indexing in Milestone 3. |
+| Streaming Agent Chat | **Implemented (M2)** | Tauri channel streaming, cancellation, plan summaries, and approval controls. Persistent multi-step approval resumption remains an audit follow-up. |
 
 ---
 
@@ -97,7 +97,7 @@ D:\Projects\AURA\
 
 ---
 
-## Milestone 2 — Core Agent Integration
+## Milestone 2 — Core Agent Integration (merged)
 
 Milestone 2 connects the local Ollama planner to the Rust agent orchestration layer and the React chat workspace.
 
@@ -108,10 +108,15 @@ Milestone 2 connects the local Ollama planner to the Rust agent orchestration la
 | 3 | Conversation storage and single-use approval manager | Implemented |
 | 4 | Safe Rust tool execution and outcome verification | Implemented |
 | 5 | Validated planner, agent orchestration, and cancellation registry | Implemented |
-| 6 | Tauri agent IPC, streaming events, cancellation, and approval commands | Implemented in integration branch |
-| 7 | React local-agent chat and approval controls | Implemented in integration branch |
-| 8 | CI, documentation, and release validation | In progress |
+| 6 | Tauri agent IPC, streaming events, cancellation, and approval commands | Merged into main |
+| 7 | React local-agent chat and approval controls | Merged into main |
+| 8 | CI, documentation, and release validation | CI passed; Windows runtime validation pending |
 
 The agent UI uses Tauri IPC in the desktop runtime. Browser preview mode does not simulate model execution. Agent plans are validated in Rust, and tool execution remains constrained by the Rust allow-list, autonomy policy, approval records, and verification engine.
 
 The first run requires Ollama to be installed and running locally, with a model selected in Settings. AURA does not automatically download models or use cloud inference.
+
+
+## Current status and next milestone
+
+Milestone 2 is merged into `main` (PR #4, merge commit `13cb1f4`). The CI workflows passed on the integration branch before merge. The desktop application still requires end-to-end validation on Windows with a locally installed Ollama model. See [the post-M2 audit and M3 blueprint](docs/MILESTONE_2_AUDIT_AND_MILESTONE_3_BLUEPRINT.md) for open approval-flow findings, runtime test requirements, and the proposed Milestone 3 scope.
