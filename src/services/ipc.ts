@@ -9,6 +9,8 @@ import type {
   AutonomyMode,
   DashboardSnapshot,
   DocumentText,
+  FileOperationPreview,
+  FileOperationResult,
   MemoryRecord,
   OllamaStatus,
   TaskRecord,
@@ -110,6 +112,10 @@ export const ipc = {
     callBackend<FileIndexSummary>("refresh_authorized_file_index", { rootId }),
   extractAuthorizedDocument: (rootId: string, relativePath: string) =>
     callBackend<DocumentText>("extract_authorized_document", { rootId, relativePath }),
+  previewFileOperation: (rootId: string, operation: FileOperationPreview["operation"], sourceRelative: string, destinationRelative: string) =>
+    callBackend<FileOperationPreview>("preview_file_operation", { rootId, operation, sourceRelative, destinationRelative }),
+  executeApprovedFileOperation: (approvalId: string) =>
+    callBackend<FileOperationResult>("execute_approved_file_operation", { approvalId }),
 };
 
 export function createBrowserPreviewSnapshot(): DashboardSnapshot {
