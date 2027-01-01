@@ -15,6 +15,7 @@ import type {
   FileSearchResponse,
   FileContentSearchResponse,
   FileIndexSummary,
+  ResourceSnapshot,
 } from "../types/domain";
 import { parseIpcError } from "../types/validation";
 
@@ -54,6 +55,7 @@ export const ipc = {
   },
   cancelAgentRun: (runId: string) => callBackend<boolean>("cancel_agent_run", { runId }),
   getDashboardSnapshot: () => callBackend<DashboardSnapshot>("get_dashboard_snapshot"),
+  getSystemResources: () => callBackend<ResourceSnapshot>("get_system_resources"),
   checkOllamaStatus: (endpoint?: string) =>
     callBackend<OllamaStatus>("check_ollama_status", { endpoint }),
   getSettings: () => callBackend<AppSettings>("get_settings"),
