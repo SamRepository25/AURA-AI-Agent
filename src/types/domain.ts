@@ -258,3 +258,14 @@ export interface FileOperationResult {
   bytesAffected: number;
   completedAt: string;
 }
+
+export interface StoredAgentRun {
+  runId: string;
+  goal: string;
+  modelName: string;
+  autonomyMode: AutonomyMode;
+  status: string;
+  result: AgentRunResult;
+  createdAt: string;
+  updatedAt: string;
+}
