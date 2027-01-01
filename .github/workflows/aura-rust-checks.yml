@@ -1,0 +1,32 @@
+name: AURA Rust checks
+
+on:
+  push:
+    branches:
+      - feature/m2-step-3-conversation-approvals
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    name: Format, test, and check (Windows)
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Format new Rust modules
+        run: rustfmt --edition 2021 src-tauri/src/modules/conversation_store.rs src-tauri/src/modules/approval_manager.rs
+
+      - name: Run Rust tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Check Rust compilation
+        run: cargo check --manifest-path src-tauri/Cargo.toml
