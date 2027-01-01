@@ -27,7 +27,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::agent::run_agent,
             commands::agent::cancel_agent_run,
-            commands::agent::get_agent_mode,
+            commands::agent::get_agent_mode,\n            commands::agent::list_pending_approvals,\n            commands::agent::approve_tool_request,\n            commands::agent::reject_tool_request,\n            commands::agent::execute_approved_tool,
             commands::get_dashboard_snapshot,
             commands::check_ollama_status,
             commands::get_settings,
