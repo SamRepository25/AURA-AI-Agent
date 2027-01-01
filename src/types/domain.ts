@@ -161,9 +161,17 @@ export type AgentEvent =
 
 export interface PendingApproval {
   id: string;
+  task_id: string | null;
+  conversation_id: string | null;
+  run_id: string | null;
+  step_index: number;
   tool_id: string;
+  args_json: string;
   reason: string;
-  risk_level: string;
+  risk_level: RiskLevel;
   status: "pending" | "approved" | "rejected" | "executed" | "expired" | "cancelled";
+  result_summary: string | null;
+  created_at: string;
+  resolved_at: string | null;
   expires_at: string;
 }
