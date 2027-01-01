@@ -505,6 +505,29 @@ mod tests {
     }
 
     #[test]
+    fn metadata_index_refresh_updates_entries_and_removes_stale_files() {
+        let root = temp_dir("index");
+        std::fs::write(root.join("first.txt"), "first").unwrap();
+        let (db, db_path) = db();
+        let authorized = FileIntelligence::add_authorized_path(&db, &root.to_string_lossy(), "Index root", true).unwrap();
+        let first = FileIntelligence::refresh_index(&db, &authorized.id).unwrap();
+        assert_eq!(first.indexed_files, 1);
+        std::fs::remove_file(root.join("first.txt")).unwrap();
+        std::fs::write(root.join("second.md"), "second").unwrap();
+        let second = FileIntelligence::refresh_index(&db, &authorized.id).unwrap();
+        assert_eq!(second.indexed_files, 1);
+        assert_eq!(second.removed_stale, 1);
+        let count = db.with_conn(|conn| Ok(conn.query_row("SELECT COUNT(*) FROM file_index WHERE root_id = ?1", [&authorized.id], |r| r.get::<_, i64>(0))?)).unwrap();
+        assert_eq!(count, 1);
+        FileIntelligence::remove_authorized_path(&db, &authorized.id).unwrap();
+        let remaining = db.with_conn(|conn| Ok(conn.query_row("SELECT COUNT(*) FROM file_index", [], |r| r.get::<_, i64>(0))?)).unwrap();
+        assert_eq!(remaining, 0);
+        drop(db);
+        cleanup(&root);
+        cleanup(&db_path);
+    }
+
+    #[test]
     fn content_search_reads_only_bounded_text_and_returns_snippets() {
         let root = temp_dir("content");
         std::fs::write(root.join("notes.md"), "AURA local-first\nSearchable security note\n").unwrap();
