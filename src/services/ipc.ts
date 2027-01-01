@@ -19,6 +19,7 @@ import type {
   FileContentSearchResponse,
   FileIndexSummary,
   ResourceSnapshot,
+  StoredAgentRun,
 } from "../types/domain";
 import { parseIpcError } from "../types/validation";
 
@@ -57,6 +58,8 @@ export const ipc = {
     return callBackend<AgentRunResult>("run_agent", { goal, onEvent: channel });
   },
   cancelAgentRun: (runId: string) => callBackend<boolean>("cancel_agent_run", { runId }),
+  listRecoverableAgentRuns: () => callBackend<StoredAgentRun[]>("list_recoverable_agent_runs"),
+  getStoredAgentRun: (runId: string) => callBackend<StoredAgentRun>("get_stored_agent_run", { runId }),
   getDashboardSnapshot: () => callBackend<DashboardSnapshot>("get_dashboard_snapshot"),
   getSystemResources: () => callBackend<ResourceSnapshot>("get_system_resources"),
   checkOllamaStatus: (endpoint?: string) =>
