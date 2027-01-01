@@ -149,7 +149,7 @@ impl ApprovalManager {
     pub fn expire_pending(db:&Database)->AuraResult<usize>{
         let now=Utc::now().to_rfc3339();
         db.with_conn(|conn|conn.execute(
-            "UPDATE approvals SET status='expired',resolved_at=?1 WHERE status='pending' AND expires_at<=?1",
+            "UPDATE approvals SET status='expired',resolved_at=?1 WHERE status IN ('pending','approved') AND expires_at<=?1",
             [&now],
         ).map_err(AuraError::from))
     }
@@ -200,10 +200,13 @@ fn load(conn:&rusqlite::Connection,id:&str)->AuraResult<Approval>{
         "SELECT id,task_id,conversation_id,run_id,step_index,tool_id,args_json,args_sha256,reason,risk_level,status,result_summary,created_at,resolved_at,expires_at FROM approvals WHERE id=?1",
         [id],
         |r|{
+            let args_json:String=r.get(6)?;
+            let args_sha256:String=r.get(7)?;
+            if args_sha256.len()!=64 || !args_sha256.bytes().all(|b|b.is_ascii_hexdigit()) || hash(&args_json)!=args_sha256 { return Err(rusqlite::Error::InvalidQuery); }
             let risk:String=r.get(9)?;let status:String=r.get(10)?;
             let risk_level=match risk.as_str(){"read_only"=>ApprovalRisk::ReadOnly,"modify_local"=>ApprovalRisk::ModifyLocal,"destructive"=>ApprovalRisk::Destructive,"external_comm"=>ApprovalRisk::ExternalComm,"system_sensitive"=>ApprovalRisk::SystemSensitive,_=>return Err(rusqlite::Error::InvalidQuery)};
             let status=match status.as_str(){"pending"=>ApprovalStatus::Pending,"approved"=>ApprovalStatus::Approved,"rejected"=>ApprovalStatus::Rejected,"executed"=>ApprovalStatus::Executed,"expired"=>ApprovalStatus::Expired,"cancelled"=>ApprovalStatus::Cancelled,_=>return Err(rusqlite::Error::InvalidQuery)};
-            Ok(Approval{id:r.get(0)?,task_id:r.get(1)?,conversation_id:r.get(2)?,run_id:r.get(3)?,step_index:r.get(4)?,tool_id:r.get(5)?,args_json:r.get(6)?,args_sha256:r.get(7)?,reason:r.get(8)?,risk_level,status,result_summary:r.get(11)?,created_at:r.get(12)?,resolved_at:r.get(13)?,expires_at:r.get(14)?})
+            Ok(Approval{id:r.get(0)?,task_id:r.get(1)?,conversation_id:r.get(2)?,run_id:r.get(3)?,step_index:r.get(4)?,tool_id:r.get(5)?,args_json,args_sha256,reason:r.get(8)?,risk_level,status,result_summary:r.get(11)?,created_at:r.get(12)?,resolved_at:r.get(13)?,expires_at:r.get(14)?})
         },
     ).optional()?.ok_or_else(||AuraError::NotFound("Approval request not found.".into()))
 }
