@@ -388,6 +388,23 @@ pub fn remove_authorized_path(id: String, state: State<'_, AppState>) -> Result<
 }
 
 #[tauri::command]
+pub fn refresh_authorized_file_index(
+    root_id: String,
+    state: State<'_, AppState>,
+) -> Result<crate::modules::file_intelligence::FileIndexSummary, String> {
+    let summary = FileIntelligence::refresh_index(&state.db, &root_id).map_err(String::from)?;
+    let _ = ActivityLogger::record(
+        &state.db,
+        "File Intelligence",
+        "files.index_refreshed",
+        "info",
+        "success",
+        &format!("Metadata index for authorised root {} contains {} file(s); stale entries removed: {}.", root_id, summary.indexed_files, summary.removed_stale),
+    );
+    Ok(summary)
+}
+
+#[tauri::command]
 pub fn search_authorized_content(
     root_id: String,
     query: String,
