@@ -11,7 +11,7 @@ use crate::modules::model_manager::{ModelManager, OllamaStatus};
 use crate::modules::permission_engine::AutonomyMode;
 use crate::modules::task_engine::{TaskEngine, TaskRecord};
 use crate::modules::tool_manager::{ToolManager, ToolRegistryEntry};
-use crate::modules::windows_agent::{SystemSnapshot, WindowsAgent};
+use crate::modules::windows_agent::{ResourceSnapshot, SystemSnapshot, WindowsAgent};
 use crate::state::AppState;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -101,6 +101,11 @@ pub async fn get_dashboard_snapshot(state: State<'_, AppState>) -> Result<Dashbo
         authorized_paths_count,
         recent_activity,
     })
+}
+
+#[tauri::command]
+pub fn get_system_resources() -> ResourceSnapshot {
+    WindowsAgent::resource_snapshot()
 }
 
 #[tauri::command]
