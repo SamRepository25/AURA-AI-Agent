@@ -11,7 +11,8 @@ const SCHEMA_V1_SQL: &str = include_str!("schema.sql");
 const MIGRATION_V2_SQL: &str = include_str!("migration_v2.sql");
 const MIGRATION_V3_SQL: &str = include_str!("migration_v3.sql");
 const MIGRATION_V4_SQL: &str = include_str!("migration_v4.sql");
-pub const CURRENT_SCHEMA_VERSION: i64 = 4;
+const MIGRATION_V5_SQL: &str = include_str!("migration_v5.sql");
+pub const CURRENT_SCHEMA_VERSION: i64 = 5;
 
 pub struct Database {
     conn: Mutex<Connection>,
@@ -107,6 +108,17 @@ impl Database {
             tx.execute(
                 "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?1, ?2)",
                 params![4i64, now],
+            )?;
+            tx.commit()?;
+        }
+
+        // v5 additive migration: single-use resume claims prevent replay after restart.
+        if !Self::has_migration(conn, 5)? {
+            let tx = conn.transaction()?;
+            tx.execute_batch(MIGRATION_V5_SQL)?;
+            tx.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?1, ?2)",
+                params![5i64, now],
             )?;
             tx.commit()?;
         }
