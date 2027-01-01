@@ -409,6 +409,16 @@ mod tests {
     }
 
     #[test]
+    fn rejects_non_string_action_and_autonomy_mode_values() {
+        assert!(validate_action("system.info", &json!({"action": true})).is_err());
+        assert!(validate_action_arguments(
+            "tasks.manage",
+            "create",
+            &json!({"title":"Task","autonomyMode":42})
+        ).is_err());
+    }
+
+    #[test]
     fn ask_mode_and_emergency_stop_never_dispatch_tools() {
         let (db, path) = database();
         assert!(ToolExecutor::execute(
