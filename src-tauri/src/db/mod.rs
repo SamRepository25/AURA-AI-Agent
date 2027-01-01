@@ -9,7 +9,8 @@ use crate::modules::tool_manager::ToolManager;
 
 const SCHEMA_V1_SQL: &str = include_str!("schema.sql");
 const MIGRATION_V2_SQL: &str = include_str!("migration_v2.sql");
-pub const CURRENT_SCHEMA_VERSION: i64 = 2;
+const MIGRATION_V3_SQL: &str = include_str!("migration_v3.sql");
+pub const CURRENT_SCHEMA_VERSION: i64 = 3;
 
 pub struct Database {
     conn: Mutex<Connection>,
@@ -83,6 +84,17 @@ impl Database {
             tx.execute(
                 "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?1, ?2)",
                 params![2i64, now],
+            )?;
+            tx.commit()?;
+        }
+
+        // v3 additive migration: local metadata-only file index.
+        if !Self::has_migration(conn, 3)? {
+            let tx = conn.transaction()?;
+            tx.execute_batch(MIGRATION_V3_SQL)?;
+            tx.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?1, ?2)",
+                params![3i64, now],
             )?;
             tx.commit()?;
         }
@@ -242,7 +254,7 @@ mod tests {
 
         // Reopen with v2 migration runner.
         let db = Database::open_at(&temp_path).expect("upgrade v1 -> v2");
-        assert_eq!(db.schema_version().expect("version"), 2);
+        assert_eq!(db.schema_version().expect("version"), 3);
 
         let (model, mem_content, task_title, msg_content): (String, String, String, String) = db
             .with_conn(|conn| {
@@ -284,7 +296,7 @@ mod tests {
         let temp_path = temp_db_path("idempotent");
 
         let db1 = Database::open_at(&temp_path).expect("first open");
-        assert_eq!(db1.schema_version().expect("v2"), 2);
+        assert_eq!(db1.schema_version().expect("v3"), 3);
         drop(db1);
 
         let db2 = Database::open_at(&temp_path).expect("second open");
@@ -293,7 +305,7 @@ mod tests {
                 Ok(conn.query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0))?)
             })
             .expect("count migrations");
-        assert_eq!(migration_count, 2);
+        assert_eq!(migration_count, 3);
 
         drop(db2);
         cleanup(&temp_path);
