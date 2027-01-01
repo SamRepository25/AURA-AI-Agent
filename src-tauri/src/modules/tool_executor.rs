@@ -265,7 +265,7 @@ fn dispatch(db: &Database, tool_id: &str, action: &str, args: &Value) -> AuraRes
             Ok(json!({ "id": id, "deleted": true }))
         }
         ("memory.manage", "list") => {
-            Ok(json!({ "memories": MemoryManager::list(db)? }))
+            Ok(json!({ "memories": MemoryManager::list(db)?.into_iter().take(MAX_TASK_LIST).collect::<Vec<_>>() }))
         }
         _ => Err(AuraError::InvalidPlan("Tool action is not implemented.".into())),
     }
