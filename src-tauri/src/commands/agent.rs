@@ -2,7 +2,7 @@ use serde::Serialize;
 use tauri::{ipc::Channel, State};
 
 use crate::error::AuraError;
-use crate::modules::agent_core::AgentCore;
+use crate::modules::agent_core::{AgentCore, AgentRunResult};
 use crate::modules::agent_run_store::{AgentRunStore, StoredAgentRun};
 use crate::modules::approval_manager::{Approval, ApprovalManager};
 use crate::modules::tool_executor::{ToolExecutionResult, ToolExecutor};
@@ -108,14 +108,21 @@ pub fn execute_approved_tool(approval_id: String, state: State<'_, AppState>) ->
     let approval = ApprovalManager::get(&state.db, &approval_id).map_err(String::from)?;
     let arguments: serde_json::Value = serde_json::from_str(&approval.args_json)
         .map_err(|_| AuraError::Validation("Stored approval arguments are invalid.".into()).to_string())?;
-    ToolExecutor::execute(
+    let result = ToolExecutor::execute(
         &state.db,
         state.active_autonomy_mode(),
         state.is_emergency_stopped(),
         &approval.tool_id,
         &arguments,
         Some(&approval.id),
-    ).map_err(String::from)
+    ).map_err(String::from)?;
+    if let Some(run_id) = approval.run_id.as_deref() {
+        if approval.tool_id != "files.organize" && AgentRunStore::get(&state.db, run_id).is_ok() {
+            let consumed = ApprovalManager::get(&state.db, &approval.id).map_err(String::from)?;
+            AgentRunStore::record_approved_step(&state.db, &consumed, result.clone()).map_err(String::from)?;
+        }
+    }
+    Ok(result)
 }
 
 
@@ -127,4 +134,36 @@ pub fn list_recoverable_agent_runs(state: State<'_, AppState>) -> Result<Vec<Sto
 #[tauri::command]
 pub fn get_stored_agent_run(run_id: String, state: State<'_, AppState>) -> Result<StoredAgentRun, String> {
     AgentRunStore::get(&state.db, &run_id).map_err(String::from)
+}
+
+
+#[tauri::command]
+pub fn resume_agent_run(run_id: String, approval_id: String, state: State<'_, AppState>) -> Result<AgentRunResult, String> {
+    if state.is_emergency_stopped() {
+        return Err(AuraError::EmergencyStop("Emergency stop is active.".into()).into());
+    }
+    let approval = ApprovalManager::get(&state.db, &approval_id).map_err(String::from)?;
+    if approval.status != crate::modules::approval_manager::ApprovalStatus::Executed
+        || approval.run_id.as_deref() != Some(run_id.as_str())
+    {
+        return Err(AuraError::PermissionDenied("A consumed approval from this exact run is required.".into()).into());
+    }
+    let stored = AgentRunStore::get(&state.db, &run_id).map_err(String::from)?;
+    if stored.status != "awaiting_approval" {
+        return Err(AuraError::PermissionDenied("This agent run is not awaiting approval.".into()).into());
+    }
+    let mut cancel_rx = state.cancellation_registry.register_existing(&run_id).map_err(String::from)?;
+    AgentRunStore::claim_resume(&state.db, &run_id, &approval_id).map_err(String::from)?;
+    let result = AgentCore::resume_after_approval(
+        &state.db,
+        stored.result,
+        approval.step_index as usize,
+        state.active_autonomy_mode(),
+        &state.emergency_stop,
+        &run_id,
+        &mut cancel_rx,
+    ).map_err(String::from)?;
+    let _ = state.cancellation_registry.finish(&run_id);
+    AgentRunStore::save(&state.db, &stored.goal, &stored.model_name, state.active_autonomy_mode(), &result).map_err(String::from)?;
+    Ok(result)
 }
