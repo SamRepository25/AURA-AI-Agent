@@ -2,7 +2,9 @@ use serde::Serialize;
 use tauri::{ipc::Channel, State};
 
 use crate::error::AuraError;
-use crate::modules::agent_core::AgentCore;\nuse crate::modules::approval_manager::{Approval, ApprovalManager};\nuse crate::modules::tool_executor::{ToolExecutionResult, ToolExecutor};
+use crate::modules::agent_core::AgentCore;
+use crate::modules::approval_manager::{Approval, ApprovalManager};
+use crate::modules::tool_executor::{ToolExecutionResult, ToolExecutor};
 use crate::modules::permission_engine::AutonomyMode;
 use crate::state::AppState;
 
