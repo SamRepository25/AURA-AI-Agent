@@ -1,3 +1,4 @@
+pub mod cancellation_registry;
 pub mod activity_logger;
 pub mod agent_core;
 pub mod approval_manager;

@@ -2,6 +2,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::db::Database;
 use crate::error::AuraResult;
+use crate::modules::cancellation_registry::CancellationRegistry;
 use crate::modules::model_manager::ModelManager;
 use crate::modules::permission_engine::AutonomyMode;
 
@@ -9,6 +10,7 @@ pub struct AppState {
     pub db: Database,
     pub model_manager: ModelManager,
     pub emergency_stop: AtomicBool,
+    pub cancellation_registry: CancellationRegistry,
 }
 
 impl AppState {
@@ -17,6 +19,7 @@ impl AppState {
             db,
             model_manager: ModelManager::new(),
             emergency_stop: AtomicBool::new(false),
+            cancellation_registry: CancellationRegistry::default(),
         }
     }
 
@@ -26,6 +29,9 @@ impl AppState {
 
     pub fn set_emergency_stop(&self, active: bool) {
         self.emergency_stop.store(active, Ordering::SeqCst);
+        if active {
+            let _ = self.cancellation_registry.cancel_all();
+        }
     }
 
     pub fn get_setting(&self, key: &str, default: &str) -> AuraResult<String> {

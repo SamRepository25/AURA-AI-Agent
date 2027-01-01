@@ -1,6 +1,14 @@
-use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
 
+use serde::{Deserialize, Serialize};
+use tokio::sync::watch;
+
+use crate::db::Database;
+use crate::error::{AuraError, AuraResult};
+use crate::modules::model_manager::ModelManager;
 use crate::modules::permission_engine::AutonomyMode;
+use crate::modules::planner::{ExecutionPlan, Planner};
+use crate::modules::tool_executor::{ExecutionStatus, ToolExecutionResult, ToolExecutor};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -20,38 +28,68 @@ pub struct ModuleBoundaryStatus {
     pub summary: &'static str,
 }
 
-/// Agent Core orchestrates reasoning, planning, permission checks, and tool dispatch.
-/// Milestone 1 establishes the orchestration boundary and strict separation from tool execution.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentRunStatus {
+    Planned,
+    Completed,
+    AwaitingApproval,
+    Cancelled,
+    Halted,
+    Failed,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentStepResult {
+    pub index: usize,
+    pub tool_id: String,
+    pub result: Option<ToolExecutionResult>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentRunResult {
+    pub run_id: String,
+    pub status: AgentRunStatus,
+    pub plan: ExecutionPlan,
+    pub step_results: Vec<AgentStepResult>,
+    pub summary: String,
+}
+
+/// Agent Core owns the plan-to-execution lifecycle. LLM output is treated as
+/// untrusted input and must pass Planner and ToolExecutor validation.
 pub struct AgentCore;
 
 impl AgentCore {
     pub fn status(autonomy_mode: AutonomyMode, emergency_stop_active: bool) -> AgentStatus {
-        let state = if emergency_stop_active {
-            "halted"
-        } else {
-            "idle"
-        };
-
+        let state = if emergency_stop_active { "halted" } else { "idle" };
         AgentStatus {
             state,
             autonomy_mode,
             emergency_stop_active,
-            milestone: "Milestone 2 — Safe Tool Execution",
+            milestone: "Milestone 2 — Agent Planning & Orchestration",
             active_modules: vec![
                 ModuleBoundaryStatus {
                     name: "Agent Core",
-                    status: "partial",
-                    summary: "Boundary, status, and emergency-stop coordination active; LLM loop planned for M2.",
+                    status: "implemented",
+                    summary: "Coordinates local planning, permission-gated tool execution, verification, and cancellation.",
                 },
                 ModuleBoundaryStatus {
                     name: "Planner",
-                    status: "planned",
-                    summary: "Plan step schema defined; goal decomposition arrives in M2.",
+                    status: "implemented",
+                    summary: "Creates bounded JSON plans with the local model and validates every proposed tool call in Rust.",
+                },
+                ModuleBoundaryStatus {
+                    name: "Cancellation Registry",
+                    status: "implemented",
+                    summary: "Tracks active runs and signals cooperative cancellation, including emergency-stop cancellation.",
                 },
                 ModuleBoundaryStatus {
                     name: "Model Manager",
                     status: "implemented",
-                    summary: "Local loopback Ollama detection, version probe, and model listing active.",
+                    summary: "Local loopback Ollama detection, model listing, and bounded streaming chat active.",
                 },
                 ModuleBoundaryStatus {
                     name: "Tool Manager",
@@ -91,9 +129,170 @@ impl AgentCore {
                 ModuleBoundaryStatus {
                     name: "Activity Logger",
                     status: "implemented",
-                    summary: "Persistent SQLite execution & security audit log.",
+                    summary: "Persistent SQLite execution and security audit log.",
                 },
             ],
         }
+    }
+
+    /// Generate and validate a plan, then execute it only when the selected
+    /// autonomy mode permits execution. Approval-required steps pause the run;
+    /// subsequent steps are never executed while approval is pending.
+    pub async fn run<F>(
+        db: &Database,
+        model_manager: &ModelManager,
+        endpoint: &str,
+        model: &str,
+        goal: &str,
+        mode: AutonomyMode,
+        emergency_stop: &AtomicBool,
+        run_id: &str,
+        cancel_rx: &mut watch::Receiver<bool>,
+        mut on_delta: F,
+    ) -> AuraResult<AgentRunResult>
+    where
+        F: FnMut(&str),
+    {
+        if emergency_stop.load(Ordering::SeqCst) {
+            return Err(AuraError::EmergencyStop("Emergency stop is active.".into()));
+        }
+        if *cancel_rx.borrow() {
+            return Err(AuraError::Cancelled);
+        }
+
+        let plan = Planner::create_plan(
+            model_manager,
+            endpoint,
+            model,
+            goal,
+            cancel_rx,
+            |delta| on_delta(delta),
+        ).await?;
+
+        if emergency_stop.load(Ordering::SeqCst) {
+            return Ok(AgentRunResult {
+                run_id: run_id.to_owned(),
+                status: AgentRunStatus::Halted,
+                plan,
+                step_results: Vec::new(),
+                summary: "Emergency stop halted the run before tool execution.".into(),
+            });
+        }
+        if *cancel_rx.borrow() {
+            return Ok(AgentRunResult {
+                run_id: run_id.to_owned(),
+                status: AgentRunStatus::Cancelled,
+                plan,
+                step_results: Vec::new(),
+                summary: "Run cancelled before tool execution.".into(),
+            });
+        }
+
+        if mode == AutonomyMode::Ask {
+            return Ok(AgentRunResult {
+                run_id: run_id.to_owned(),
+                status: AgentRunStatus::Planned,
+                plan,
+                step_results: Vec::new(),
+                summary: "Plan created. ASK mode does not execute tools.".into(),
+            });
+        }
+
+        let mut step_results = Vec::new();
+        for step in plan.steps.clone() {
+            if emergency_stop.load(Ordering::SeqCst) {
+                return Ok(AgentRunResult {
+                    run_id: run_id.to_owned(),
+                    status: AgentRunStatus::Halted,
+                    plan,
+                    step_results,
+                    summary: "Emergency stop halted the run.".into(),
+                });
+            }
+            if *cancel_rx.borrow() {
+                return Ok(AgentRunResult {
+                    run_id: run_id.to_owned(),
+                    status: AgentRunStatus::Cancelled,
+                    plan,
+                    step_results,
+                    summary: "Run cancelled before the next tool step.".into(),
+                });
+            }
+
+            match ToolExecutor::execute_for_run(
+                db,
+                mode,
+                emergency_stop.load(Ordering::SeqCst),
+                &step.tool_id,
+                &step.arguments,
+                run_id,
+                step.index as u32,
+            ) {
+                Ok(result) if result.status == ExecutionStatus::ApprovalRequired => {
+                    step_results.push(AgentStepResult {
+                        index: step.index,
+                        tool_id: step.tool_id.clone(),
+                        result: Some(result),
+                        error: None,
+                    });
+                    return Ok(AgentRunResult {
+                        run_id: run_id.to_owned(),
+                        status: AgentRunStatus::AwaitingApproval,
+                        plan,
+                        step_results,
+                        summary: "Execution paused. Explicit approval is required before this step can run.".into(),
+                    });
+                }
+                Ok(result) => {
+                    step_results.push(AgentStepResult {
+                        index: step.index,
+                        tool_id: step.tool_id.clone(),
+                        result: Some(result),
+                        error: None,
+                    });
+                }
+                Err(error) => {
+                    let status = if emergency_stop.load(Ordering::SeqCst) {
+                        AgentRunStatus::Halted
+                    } else {
+                        AgentRunStatus::Failed
+                    };
+                    step_results.push(AgentStepResult {
+                        index: step.index,
+                        tool_id: step.tool_id.clone(),
+                        result: None,
+                        error: Some(error.to_string()),
+                    });
+                    return Ok(AgentRunResult {
+                        run_id: run_id.to_owned(),
+                        status,
+                        plan,
+                        step_results,
+                        summary: "Execution stopped because a tool step failed or was denied.".into(),
+                    });
+                }
+            }
+        }
+
+        Ok(AgentRunResult {
+            run_id: run_id.to_owned(),
+            status: AgentRunStatus::Completed,
+            plan,
+            step_results,
+            summary: "All planned tool steps completed and passed verification.".into(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn status_reports_planner_and_cancellation_as_implemented() {
+        let status = AgentCore::status(AutonomyMode::Ask, false);
+        assert_eq!(status.state, "idle");
+        assert!(status.active_modules.iter().any(|module| module.name == "Planner" && module.status == "implemented"));
+        assert!(status.active_modules.iter().any(|module| module.name == "Cancellation Registry" && module.status == "implemented"));
     }
 }

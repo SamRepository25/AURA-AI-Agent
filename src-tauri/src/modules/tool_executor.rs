@@ -38,6 +38,19 @@ pub struct ToolExecutionResult {
 pub struct ToolExecutor;
 
 impl ToolExecutor {
+    /// Validate a model-proposed tool call without executing it. This is the
+    /// shared allow-list and argument-schema boundary used by Planner.
+    pub fn validate_proposed_call(tool_id: &str, arguments: &Value) -> AuraResult<()> {
+        validate_tool_id(tool_id)?;
+        if !arguments.is_object() {
+            return Err(AuraError::InvalidPlan(
+                "Tool arguments must be a JSON object.".into(),
+            ));
+        }
+        let action = validate_action(tool_id, arguments)?;
+        validate_action_arguments(tool_id, &action, arguments)
+    }
+
     pub fn execute(
         db: &Database,
         mode: AutonomyMode,
@@ -45,6 +58,33 @@ impl ToolExecutor {
         tool_id: &str,
         arguments: &Value,
         approval_id: Option<&str>,
+    ) -> AuraResult<ToolExecutionResult> {
+        Self::execute_with_context(db, mode, emergency_stop, tool_id, arguments, approval_id, None, 0)
+    }
+
+    /// Execute a step from a registered agent run so approval records retain
+    /// the originating run and exact plan step index.
+    pub fn execute_for_run(
+        db: &Database,
+        mode: AutonomyMode,
+        emergency_stop: bool,
+        tool_id: &str,
+        arguments: &Value,
+        run_id: &str,
+        step_index: u32,
+    ) -> AuraResult<ToolExecutionResult> {
+        Self::execute_with_context(db, mode, emergency_stop, tool_id, arguments, None, Some(run_id), step_index)
+    }
+
+    fn execute_with_context(
+        db: &Database,
+        mode: AutonomyMode,
+        emergency_stop: bool,
+        tool_id: &str,
+        arguments: &Value,
+        approval_id: Option<&str>,
+        run_id: Option<&str>,
+        step_index: u32,
     ) -> AuraResult<ToolExecutionResult> {
         validate_tool_id(tool_id)?;
         if !arguments.is_object() {
@@ -94,8 +134,8 @@ impl ToolExecutor {
                         NewApproval {
                             task_id: None,
                             conversation_id: None,
-                            run_id: uuid::Uuid::new_v4().to_string(),
-                            step_index: 0,
+                            run_id: run_id.map(str::to_owned).unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
+                            step_index,
                             tool_id: tool_id.to_string(),
                             arguments: arguments.clone(),
                             reason,
@@ -495,4 +535,29 @@ mod tests {
         drop(db);
         cleanup(&path);
     }
+    #[test]
+    fn agent_run_approval_preserves_run_and_step_context() {
+        let (db, path) = database();
+        let args = json!({
+            "action": "create",
+            "title": "Context-bound approval",
+            "description": "Verify approval linkage",
+            "autonomyMode": "ASSIST"
+        });
+        let pending = ToolExecutor::execute_for_run(
+            &db,
+            AutonomyMode::Assist,
+            false,
+            "tasks.manage",
+            &args,
+            "agent-run-123",
+            4,
+        ).expect("approval should be created");
+        let approval = pending.approval.expect("approval record");
+        assert_eq!(approval.run_id.as_deref(), Some("agent-run-123"));
+        assert_eq!(approval.step_index, 4);
+        drop(db);
+        cleanup(&path);
+    }
+
 }
