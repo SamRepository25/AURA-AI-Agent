@@ -82,6 +82,23 @@ impl AgentRunStore {
         })?;
         ids.iter().map(|id| Self::get(db, id)).collect()
     }
+    pub fn claim_resume(db: &Database, run_id: &str, approval_id: &str) -> AuraResult<()> {
+        let now = Utc::now().to_rfc3339();
+        db.with_conn(|conn| {
+            let changed = conn.execute(
+                "INSERT OR IGNORE INTO agent_resume_claims (approval_id, run_id, claimed_at)
+                 SELECT ?1, ?2, ?3 WHERE EXISTS (
+                    SELECT 1 FROM agent_runs WHERE id=?2 AND status='awaiting_approval'
+                 )",
+                params![approval_id, run_id, now],
+            )?;
+            if changed != 1 {
+                return Err(AuraError::PermissionDenied("This approval has already been used to resume a run, or the run is not paused.".into()));
+            }
+            Ok(())
+        })
+    }
+
     pub fn record_approved_step(
         db: &Database,
         approval: &crate::modules::approval_manager::Approval,
