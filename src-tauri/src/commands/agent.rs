@@ -25,10 +25,14 @@ pub async fn run_agent(
     on_event: Channel<AgentEvent>,
     state: State<'_, AppState>,
 ) -> Result<crate::modules::agent_core::AgentRunResult, String> {
-    let goal = goal.trim();
-    if goal.is_empty() || goal.len() > 4_000 || goal.chars().any(char::is_control) {
-        return Err(AuraError::Validation("Goal must contain 1–4,000 non-control bytes.".into()).into());
+    let raw_goal = goal.trim();
+    if raw_goal.is_empty() || raw_goal.len() > 4_000
+        || raw_goal.chars().any(|ch| ch.is_control() && !matches!(ch, '\n' | '\r' | '\t'))
+    {
+        return Err(AuraError::Validation("Goal must contain 1–4,000 bytes of text.".into()).into());
     }
+    // Planner prompts are plain text; normalize line breaks/tabs before strict plan validation.
+    let goal = raw_goal.split_whitespace().collect::<Vec<_>>().join(" ");
     if state.is_emergency_stopped() {
         return Err(AuraError::EmergencyStop("Emergency stop is active.".into()).into());
     }
@@ -47,7 +51,7 @@ pub async fn run_agent(
         &state.model_manager,
         &endpoint,
         &model,
-        goal,
+        &goal,
         mode,
         &state.emergency_stop,
         &run_id,
@@ -60,7 +64,7 @@ pub async fn run_agent(
     let _ = state.cancellation_registry.finish(&run_id);
     match result {
         Ok(result) => {
-            AgentRunStore::save(&state.db, goal, &model, mode, &result).map_err(String::from)?;
+            AgentRunStore::save(&state.db, &goal, &model, mode, &result).map_err(String::from)?;
             let _ = on_event.send(AgentEvent::Completed { result: result.clone() });
             Ok(result)
         }

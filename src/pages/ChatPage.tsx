@@ -196,6 +196,10 @@ export function ChatPage({ snapshot, onNavigate, onProbeOllama }: ChatPageProps)
       setError("Select a local Ollama model in Settings before starting a conversation.");
       return;
     }
+    if (new TextEncoder().encode(goal).length > 4_000) {
+      setError("Your message is longer than the 4,000-byte limit.");
+      return;
+    }
     requestInFlight.current = true;
     const userMessageId = crypto.randomUUID();
     let partialContent = "";
@@ -292,8 +296,8 @@ export function ChatPage({ snapshot, onNavigate, onProbeOllama }: ChatPageProps)
               <Cpu className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-[#eff4f1]">Local Agent Workspace</h2>
-              <p className="text-xs text-[#7c9086]">Model: <span className="font-mono text-[#c5d4cd]">{settings.selectedModel || "None selected"}</span> · Mode: {settings.autonomyMode}</p>
+              <h2 className="text-sm font-semibold text-[#eff4f1]">Local AI Workspace</h2>
+              <p className="text-xs text-[#7c9086]">Model: <span className="font-mono text-[#c5d4cd]">{settings.selectedModel || "None selected"}</span> · Autonomy: {settings.autonomyMode}</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -305,11 +309,6 @@ export function ChatPage({ snapshot, onNavigate, onProbeOllama }: ChatPageProps)
 
       <Card>
         <div className="flex flex-wrap items-center gap-2">
-          <label className="text-xs text-[#8ea198]" htmlFor="aura-chat-mode">Workspace</label>
-          <select id="aura-chat-mode" value={chatMode} onChange={(event) => setChatMode(event.target.value as "chat" | "agent")} disabled={running} className="rounded-md border border-[#26352d] bg-[#0a0f0c] px-2 py-1.5 text-xs text-[#dce7e0]">
-            <option value="chat">Conversation · no tool execution</option>
-            <option value="agent">Agent · plan and approved actions</option>
-          </select>
           {chatMode === "chat" && <>
             <label className="ml-2 text-xs text-[#8ea198]" htmlFor="aura-conversation">History</label>
             <select id="aura-conversation" value={conversationId ?? ""} onChange={(event) => void openConversation(event.target.value)} disabled={running || loadingConversation} className="min-w-40 max-w-64 rounded-md border border-[#26352d] bg-[#0a0f0c] px-2 py-1.5 text-xs text-[#dce7e0]">
@@ -327,6 +326,7 @@ export function ChatPage({ snapshot, onNavigate, onProbeOllama }: ChatPageProps)
       </Card>}
 
       <Card>
+        <div className="mb-4 flex flex-wrap items-center gap-2 border-b border-[#1b2721] pb-3"><button type="button" disabled={running} onClick={() => setChatMode("chat")} className={`rounded-md px-3 py-1.5 text-xs font-medium ${chatMode === "chat" ? "bg-emerald-500 text-[#07100b]" : "border border-[#26352d] text-[#a9bbb0]"}`}>Conversation</button><button type="button" disabled={running} onClick={() => setChatMode("agent")} className={`rounded-md px-3 py-1.5 text-xs font-medium ${chatMode === "agent" ? "bg-emerald-500 text-[#07100b]" : "border border-[#26352d] text-[#a9bbb0]"}`}>Plan &amp; Act</button><span className="text-[10px] text-[#71877b]">{chatMode === "chat" ? "Text-only local conversation · no tools execute" : "Creates a tool plan subject to ASK/ASSIST/AUTONOMOUS policy"}</span></div>
         <div className="min-h-[320px] space-y-4">
           {messages.length === 0 && !running ? (
             <div className="flex min-h-[280px] flex-col items-center justify-center text-center">
@@ -393,14 +393,14 @@ export function ChatPage({ snapshot, onNavigate, onProbeOllama }: ChatPageProps)
         {notice && <div role="status" className="mt-3 rounded-lg border border-amber-500/25 bg-amber-500/5 p-3 text-xs text-amber-100">{notice}</div>}
         {error && <div role="alert" className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-200">{error}</div>}
         <form className="mt-4 flex gap-2 border-t border-[#1b2721] pt-4" onSubmit={(event) => { event.preventDefault(); void send(); }}>
-          <textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} disabled={running || loadingConversation} maxLength={4000} rows={2} placeholder={chatMode === "chat" ? "Message AURA…" : "Ask AURA to inspect your system or manage a task…"} className="min-h-11 flex-1 resize-y rounded-lg border border-[#26352d] bg-[#0a0f0c] px-3 py-2 text-sm text-[#e5eee8] outline-none placeholder:text-[#63766b] focus:border-emerald-500/50 disabled:opacity-50" />
+          <textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} disabled={running || loadingConversation} maxLength={4000} rows={2} placeholder={chatMode === "chat" ? "Message AURA… (Shift+Enter for a new line)" : "Describe what you want AURA to plan…"} className="min-h-11 flex-1 resize-y rounded-lg border border-[#26352d] bg-[#0a0f0c] px-3 py-2 text-sm text-[#e5eee8] outline-none placeholder:text-[#63766b] focus:border-emerald-500/50 disabled:opacity-50" />
           {running ? (
             <button type="button" onClick={() => void cancel()} disabled={cancelling} className="flex items-center gap-2 self-end rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-200 disabled:opacity-60"><Square className="h-3.5 w-3.5" /> {cancelling ? "Stopping…" : "Stop"}</button>
           ) : (
             <button type="submit" disabled={!prompt.trim() || loadingConversation} className="flex items-center gap-2 self-end rounded-lg bg-emerald-500 px-3 py-2 text-xs font-semibold text-[#07100b] hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"><Send className="h-3.5 w-3.5" /> Send</button>
           )}
         </form>
-        <div className="mt-3 flex items-center gap-2 text-[10px] text-[#71877b]"><Terminal className="h-3 w-3" /> Local inference only · No cloud API keys · Rust-enforced permissions</div>
+        <div className="mt-3 flex items-center gap-2 text-[10px] text-[#71877b]"><Terminal className="h-3 w-3" /> Local inference only · No cloud API keys · {chatMode === "chat" ? "Text-only; no tool execution" : "Rust-enforced permissions"}</div>
       </Card>
     </div>
   );
