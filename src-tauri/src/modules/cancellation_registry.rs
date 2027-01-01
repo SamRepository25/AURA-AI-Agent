@@ -24,6 +24,21 @@ impl CancellationRegistry {
         Ok((id, receiver))
     }
 
+    pub fn register_existing(&self, run_id: &str) -> AuraResult<watch::Receiver<bool>> {
+        if Uuid::parse_str(run_id).is_err() {
+            return Err(AuraError::Validation("Invalid agent run identifier.".into()));
+        }
+        let (sender, receiver) = watch::channel(false);
+        let mut runs = self.runs.lock().map_err(|_| {
+            AuraError::Internal("Cancellation registry lock is unavailable.".into())
+        })?;
+        if runs.contains_key(run_id) {
+            return Err(AuraError::PermissionDenied("Agent run is already active.".into()));
+        }
+        runs.insert(run_id.to_owned(), sender);
+        Ok(receiver)
+    }
+
     pub fn cancel(&self, run_id: &str) -> AuraResult<bool> {
         let runs = self.runs.lock().map_err(|_| {
             AuraError::Internal("Cancellation registry lock is unavailable.".into())
