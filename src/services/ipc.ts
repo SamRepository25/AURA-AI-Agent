@@ -12,6 +12,7 @@ import type {
   OllamaStatus,
   TaskRecord,
   ToolRegistryEntry,
+  FileSearchResponse,
 } from "../types/domain";
 import { parseIpcError } from "../types/validation";
 
@@ -92,6 +93,10 @@ export const ipc = {
     callBackend<AuthorizedPath>("add_authorized_path", { path, label, readOnly }),
   removeAuthorizedPath: (id: string) =>
     callBackend<void>("remove_authorized_path", { id }),
+  searchAuthorizedFilenames: (rootId: string, query: string, extension?: string) =>
+    callBackend<FileSearchResponse>("search_authorized_filenames", {
+      rootId, query, extension: extension || null, maxResults: 100, maxDepth: 8,
+    }),
 };
 
 export function createBrowserPreviewSnapshot(): DashboardSnapshot {
