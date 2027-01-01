@@ -108,6 +108,16 @@ pub fn execute_approved_tool(approval_id: String, state: State<'_, AppState>) ->
     let approval = ApprovalManager::get(&state.db, &approval_id).map_err(String::from)?;
     let arguments: serde_json::Value = serde_json::from_str(&approval.args_json)
         .map_err(|_| AuraError::Validation("Stored approval arguments are invalid.".into()).to_string())?;
+    if let Some(run_id) = approval.run_id.as_deref() {
+        if let Ok(stored) = AgentRunStore::get(&state.db, run_id) {
+            let planned = stored.result.plan.steps.iter()
+                .find(|step| step.index == approval.step_index as usize && step.tool_id == approval.tool_id)
+                .ok_or_else(|| AuraError::PermissionDenied("Approval does not match a persisted plan step.".into()).to_string())?;
+            if serde_json::to_string(&planned.arguments).map_err(String::from)? != approval.args_json {
+                return Err(AuraError::PermissionDenied("Approval arguments differ from the persisted plan.".into()).into());
+            }
+        }
+    }
     let result = ToolExecutor::execute(
         &state.db,
         state.active_autonomy_mode(),
