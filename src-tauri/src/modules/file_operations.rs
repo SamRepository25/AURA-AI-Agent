@@ -9,6 +9,8 @@ use uuid::Uuid;
 use crate::db::Database;
 use crate::error::{AuraError, AuraResult};
 use crate::modules::approval_manager::{Approval, ApprovalManager, ApprovalRisk, NewApproval};
+use crate::modules::permission_engine::{AutonomyMode, PermissionDecision, PermissionEngine};
+use crate::modules::tool_manager::ToolManager;
 
 const MAX_MUTATION_FILE_BYTES: u64 = 256 * 1024 * 1024;
 
@@ -40,11 +42,14 @@ pub struct FileOperationManager;
 impl FileOperationManager {
     pub fn preview(
         db: &Database,
+        mode: AutonomyMode,
+        emergency_stop: bool,
         root_id: &str,
         operation: &str,
         source_relative: &str,
         destination_relative: &str,
     ) -> AuraResult<FileOperationPreview> {
+        require_file_operation_permission(db, mode, emergency_stop)?;
         let operation = operation.trim().to_ascii_lowercase();
         if !["copy", "move", "rename"].contains(&operation.as_str()) {
             return Err(AuraError::Validation("Only copy, move, and rename are supported.".into()));
@@ -106,7 +111,8 @@ impl FileOperationManager {
         })
     }
 
-    pub fn execute_approved(db: &Database, approval_id: &str) -> AuraResult<FileOperationResult> {
+    pub fn execute_approved(db: &Database, mode: AutonomyMode, emergency_stop: bool, approval_id: &str) -> AuraResult<FileOperationResult> {
+        require_file_operation_permission(db, mode, emergency_stop)?;
         let approval = ApprovalManager::get(db, approval_id)?;
         if approval.tool_id != "files.organize" || approval.status != crate::modules::approval_manager::ApprovalStatus::Approved {
             return Err(AuraError::ApprovalRequired("A matching file-operation approval is required.".into()));
@@ -161,6 +167,25 @@ impl FileOperationManager {
     }
 }
 
+
+fn require_file_operation_permission(db: &Database, mode: AutonomyMode, emergency_stop: bool) -> AuraResult<()> {
+    let tool = ToolManager::list_with_permissions(db)?.into_iter()
+        .find(|entry| entry.id == "files.organize")
+        .ok_or_else(|| AuraError::NotFound("File organisation tool is not registered.".into()))?;
+    match PermissionEngine::evaluate(
+        mode,
+        emergency_stop,
+        tool.enabled,
+        tool.risk,
+        tool.requires_approval,
+        tool.max_autonomy_mode,
+    ) {
+        PermissionDecision::Deny { reason } => Err(AuraError::PermissionDenied(reason)),
+        PermissionDecision::RequireApproval { .. } => Ok(()),
+        PermissionDecision::Allow => Err(AuraError::PermissionDenied("File mutations must always require explicit approval.".into())),
+    }
+}
+
 fn safe_relative(raw: &str) -> AuraResult<PathBuf> {
     let path = Path::new(raw.trim());
     if path.as_os_str().is_empty() || path.is_absolute()
@@ -197,18 +222,19 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("source.txt"), "source contents").unwrap();
         let authorized = crate::modules::file_intelligence::FileIntelligence::add_authorized_path(&db, root.to_str().unwrap(), "Ops", read_only).unwrap();
+        ToolManager::update_permission(&db, "files.organize", true, true, AutonomyMode::Assist).unwrap();
         (db, base, authorized.id, root)
     }
 
     #[test]
     fn preview_requires_writable_root_and_rejects_traversal() {
         let (db, base, id, _) = setup(false);
-        assert!(FileOperationManager::preview(&db, &id, "move", "../source.txt", "dest.txt").is_err());
-        assert!(FileOperationManager::preview(&db, &id, "move", "source.txt", "dest.txt").is_ok());
+        assert!(FileOperationManager::preview(&db, AutonomyMode::Assist, false, &id, "move", "../source.txt", "dest.txt").is_err());
+        assert!(FileOperationManager::preview(&db, AutonomyMode::Assist, false, &id, "move", "source.txt", "dest.txt").is_ok());
         drop(db);
         let _ = std::fs::remove_dir_all(base);
         let (db, base, id, _) = setup(true);
-        assert!(FileOperationManager::preview(&db, &id, "copy", "source.txt", "copy.txt").is_err());
+        assert!(FileOperationManager::preview(&db, AutonomyMode::Assist, false, &id, "copy", "source.txt", "copy.txt").is_err());
         drop(db);
         let _ = std::fs::remove_dir_all(base);
     }
@@ -216,8 +242,8 @@ mod tests {
     #[test]
     fn approval_gates_move_and_rejects_destination_conflict() {
         let (db, base, id, root) = setup(false);
-        let preview = FileOperationManager::preview(&db, &id, "move", "source.txt", "moved.txt").unwrap();
-        assert!(FileOperationManager::execute_approved(&db, &preview.approval_id).is_err());
+        let preview = FileOperationManager::preview(&db, AutonomyMode::Assist, false, &id, "move", "source.txt", "moved.txt").unwrap();
+        assert!(FileOperationManager::execute_approved(&db, AutonomyMode::Assist, false, &preview.approval_id).is_err());
         ApprovalManager::approve(&db, &preview.approval_id).unwrap();
         let result = FileOperationManager::execute_approved(&db, &preview.approval_id).unwrap();
         assert_eq!(result.operation, "move");
