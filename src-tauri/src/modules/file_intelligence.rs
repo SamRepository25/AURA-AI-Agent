@@ -1,3 +1,4 @@
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
@@ -223,7 +224,13 @@ impl FileIntelligence {
                 if total_bytes.saturating_add(metadata.len()) > MAX_CONTENT_SCAN_BYTES {
                     truncated = true; break;
                 }
-                let Ok(bytes) = std::fs::read(&canonical) else { continue; };
+                let Ok(file) = std::fs::File::open(&canonical) else { continue; };
+                let mut bytes = Vec::with_capacity(metadata.len().min(MAX_TEXT_FILE_BYTES) as usize);
+                if file.take(MAX_TEXT_FILE_BYTES + 1).read_to_end(&mut bytes).is_err() { continue; }
+                if bytes.len() as u64 > MAX_TEXT_FILE_BYTES {
+                    skipped_oversized += 1;
+                    continue;
+                }
                 total_bytes = total_bytes.saturating_add(bytes.len() as u64);
                 scanned_files += 1;
                 let Ok(text) = std::str::from_utf8(&bytes) else { continue; };
@@ -398,6 +405,23 @@ mod tests {
         assert!(FileIntelligence::search_names(&db, &authorized.id, "one", None, 501, 2).is_err());
         FileIntelligence::remove_authorized_path(&db, &authorized.id).unwrap();
         assert!(FileIntelligence::search_names(&db, &authorized.id, "one", None, 10, 2).is_err());
+        drop(db);
+        cleanup(&root);
+        cleanup(&db_path);
+    }
+
+    #[test]
+    fn content_search_reads_only_bounded_text_and_returns_snippets() {
+        let root = temp_dir("content");
+        std::fs::write(root.join("notes.md"), "AURA local-first\nSearchable security note\n").unwrap();
+        std::fs::write(root.join("binary.bin"), [0xff, 0xfe, 0xfd]).unwrap();
+        let (db, db_path) = db();
+        let authorized = FileIntelligence::add_authorized_path(&db, &root.to_string_lossy(), "Content root", true).unwrap();
+        let result = FileIntelligence::search_text(&db, &authorized.id, "security", 10).unwrap();
+        assert_eq!(result.results.len(), 1);
+        assert_eq!(result.results[0].name, "notes.md");
+        assert!(result.results[0].snippet.contains("security"));
+        assert_eq!(result.scanned_files, 2);
         drop(db);
         cleanup(&root);
         cleanup(&db_path);
