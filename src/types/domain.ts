@@ -239,3 +239,22 @@ export interface DocumentText {
   truncated: boolean;
   untrustedContent: boolean;
 }
+
+export interface FileOperationPreview {
+  approvalId: string;
+  rootLabel: string;
+  operation: "copy" | "move" | "rename";
+  sourceRelative: string;
+  destinationRelative: string;
+  sourceSizeBytes: number;
+  approvalExpiresAt: string;
+  requiresApproval: boolean;
+}
+
+export interface FileOperationResult {
+  operation: string;
+  sourceRelative: string;
+  destinationRelative: string;
+  bytesAffected: number;
+  completedAt: string;
+}
