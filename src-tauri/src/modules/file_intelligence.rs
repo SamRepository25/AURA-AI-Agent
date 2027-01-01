@@ -483,7 +483,7 @@ mod tests {
         assert!(result.results.iter().all(|item| item.relative_path.starts_with("Report") || item.relative_path.starts_with("nested")));
         let markdown = FileIntelligence::search_names(&db, &authorized.id, "report", Some("md"), 20, 8).unwrap();
         assert_eq!(markdown.results.len(), 1);
-        assert_eq!(markdown.results[0].relative_path, "nested/report-final.md");
+        assert_eq!(markdown.results[0].relative_path.replace('\\\\', "/"), "nested/report-final.md");
         drop(db);
         cleanup(&root);
         cleanup(&db_path);
