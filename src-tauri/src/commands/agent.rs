@@ -184,6 +184,10 @@ pub fn resume_agent_run(run_id: String, approval_id: String, state: State<'_, Ap
     {
         return Err(AuraError::PermissionDenied("A consumed approval from this exact run is required.".into()).into());
     }
+    let current_mode = state.active_autonomy_mode();
+    if current_mode == AutonomyMode::Ask {
+        return Err(AuraError::PermissionDenied("ASK mode cannot resume tool execution.".into()).into());
+    }
     let stored = AgentRunStore::get(&state.db, &run_id).map_err(String::from)?;
     if stored.status != "awaiting_approval" {
         return Err(AuraError::PermissionDenied("This agent run is not awaiting approval.".into()).into());
@@ -197,13 +201,13 @@ pub fn resume_agent_run(run_id: String, approval_id: String, state: State<'_, Ap
         &state.db,
         stored.result,
         approval.step_index as usize,
-        state.active_autonomy_mode(),
+        current_mode,
         &state.emergency_stop,
         &run_id,
         &mut cancel_rx,
     );
     let _ = state.cancellation_registry.finish(&run_id);
     let result = resumed.map_err(String::from)?;
-    AgentRunStore::save(&state.db, &stored.goal, &stored.model_name, state.active_autonomy_mode(), &result).map_err(String::from)?;
+    AgentRunStore::save(&state.db, &stored.goal, &stored.model_name, current_mode, &result).map_err(String::from)?;
     Ok(result)
 }
