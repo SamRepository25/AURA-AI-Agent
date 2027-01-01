@@ -275,7 +275,7 @@ mod tests {
     fn rejects_source_content_changes_after_preview() {
         let (db, base, id, root) = setup(false);
         let preview = FileOperationManager::preview(&db, AutonomyMode::Assist, false, &id, "copy", "source.txt", "copy.txt").unwrap();
-        std::fs::write(root.join("source.txt"), "changed contents").unwrap();
+        std::fs::write(root.join("source.txt"), "changed content").unwrap();
         ApprovalManager::approve(&db, &preview.approval_id).unwrap();
         assert!(FileOperationManager::execute_approved(&db, AutonomyMode::Assist, false, &preview.approval_id).is_err());
         assert!(!root.join("copy.txt").exists());
