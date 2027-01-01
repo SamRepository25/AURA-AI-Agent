@@ -38,3 +38,6 @@ jobs:
 
       - name: Check Rust compilation
         run: cargo check --manifest-path src-tauri/Cargo.toml
+
+      - name: Build optimized Windows desktop backend
+        run: cargo build --release --manifest-path src-tauri/Cargo.toml
