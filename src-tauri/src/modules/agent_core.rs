@@ -313,17 +313,17 @@ impl AgentCore {
                 return Ok(AgentRunResult { run_id: run_id.to_owned(), status: AgentRunStatus::Halted, plan: plan.clone(), step_results, summary: "Emergency stop halted the resumed run.".into() });
             }
             if *cancel_rx.borrow() {
-                return Ok(AgentRunResult { run_id: run_id.to_owned(), status: AgentRunStatus::Cancelled, plan, step_results, summary: "Resumed run was cancelled before the next step.".into() });
+                return Ok(AgentRunResult { run_id: run_id.to_owned(), status: AgentRunStatus::Cancelled, plan: plan.clone(), step_results, summary: "Resumed run was cancelled before the next step.".into() });
             }
             match ToolExecutor::execute_for_run(db, mode, false, &step.tool_id, &step.arguments, run_id, step.index as u32) {
                 Ok(result) if result.status == ExecutionStatus::ApprovalRequired => {
                     step_results.push(AgentStepResult { index: step.index, tool_id: step.tool_id.clone(), result: Some(result), error: None });
-                    return Ok(AgentRunResult { run_id: run_id.to_owned(), status: AgentRunStatus::AwaitingApproval, plan, step_results, summary: "Run paused again; another explicit approval is required.".into() });
+                    return Ok(AgentRunResult { run_id: run_id.to_owned(), status: AgentRunStatus::AwaitingApproval, plan: plan.clone(), step_results, summary: "Run paused again; another explicit approval is required.".into() });
                 }
                 Ok(result) => step_results.push(AgentStepResult { index: step.index, tool_id: step.tool_id.clone(), result: Some(result), error: None }),
                 Err(error) => {
                     step_results.push(AgentStepResult { index: step.index, tool_id: step.tool_id.clone(), result: None, error: Some(error.to_string()) });
-                    return Ok(AgentRunResult { run_id: run_id.to_owned(), status: AgentRunStatus::Failed, plan, step_results, summary: "Resumed run stopped because a tool step failed or was denied.".into() });
+                    return Ok(AgentRunResult { run_id: run_id.to_owned(), status: AgentRunStatus::Failed, plan: plan.clone(), step_results, summary: "Resumed run stopped because a tool step failed or was denied.".into() });
                 }
             }
         }
