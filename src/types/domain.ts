@@ -192,3 +192,21 @@ export interface FileSearchResponse {
   truncated: boolean;
   elapsedMs: number;
 }
+
+export interface FileContentMatch {
+  name: string;
+  relativePath: string;
+  snippet: string;
+  sizeBytes: number;
+}
+
+export interface FileContentSearchResponse {
+  rootId: string;
+  rootLabel: string;
+  query: string;
+  results: FileContentMatch[];
+  scannedFiles: number;
+  skippedOversized: number;
+  truncated: boolean;
+  elapsedMs: number;
+}
