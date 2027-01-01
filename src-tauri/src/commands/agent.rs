@@ -57,7 +57,7 @@ pub async fn chat_with_ollama(
             return Err(AuraError::Validation("Chat history exceeds the 128 KiB limit.".into()).into());
         }
     }
-    if messages.last().is_none_or(|message| message.role != "user") {
+    if !matches!(messages.last(), Some(message) if message.role == "user") {
         return Err(AuraError::Validation("The latest chat message must be from the user.".into()).into());
     }
     if state.is_emergency_stopped() {
@@ -134,7 +134,7 @@ pub async fn run_agent(
         &state.model_manager,
         &endpoint,
         &model,
-        goal,
+        &goal,
         mode,
         &state.emergency_stop,
         &run_id,
