@@ -8,6 +8,7 @@ on:
       - feature/m2-step-5-planner-agent-core
       - feature/m2-steps-6-8-integration-release
       - main
+      - feature/m3-step-0-approval-safety
   pull_request:
     branches:
       - main
