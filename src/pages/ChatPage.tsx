@@ -54,7 +54,7 @@ export function ChatPage({ snapshot, onNavigate, onProbeOllama }: ChatPageProps)
       setMessages((items) => [...items, {
         id: crypto.randomUUID(),
         role: "assistant",
-        content: "The approved step was executed. The original plan is still paused; AURA did not automatically run its remaining steps. Review the result and start a new run if you want to continue. Result: " + JSON.stringify(result),
+        content: "The approved step was executed and recorded. The original plan remains paused until you explicitly choose Resume remaining steps; AURA will revalidate current permissions before continuing. Result: " + JSON.stringify(result),
       }]);
     } catch (err) { setError(err instanceof Error ? err.message : "Approved tool execution failed."); }
   };
