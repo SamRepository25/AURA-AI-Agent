@@ -191,7 +191,8 @@ mod tests {
     fn message_persistence_latest_window_and_order(){
         let (db,p)=db();let c=ConversationStore::create(&db,"Chat",None,"ASK").unwrap();
         ConversationStore::append_message(&db,&c.id,"user","Hello",None).unwrap();
-        let a=ConversationStore::append_message(&db,&c.id,"assistant","Hi",&Some(serde_json::json!({"origin":"local"}))).unwrap();
+        let metadata=serde_json::json!({"origin":"local"});
+        let a=ConversationStore::append_message(&db,&c.id,"assistant","Hi",Some(&metadata)).unwrap();
         ConversationStore::append_message(&db,&c.id,"user","Next",None).unwrap();
         let h=ConversationStore::history(&db,&c.id,2).unwrap();
         assert_eq!(h.len(),2);assert_eq!(h[0].id,a.id);assert_eq!(h[1].content,"Next");
