@@ -203,7 +203,7 @@ fn valid_id(value:&str)->AuraResult<&str>{
 fn valid_optional_id(value:Option<&str>)->AuraResult<()>{
     if let Some(v)=value{valid_text(v,128,"related identifier")?;}Ok(())
 }
-fn hash(serialized:&str)->String{format!("{:x}",Sha256::digest(serialized.as_bytes()))}
+fn hash(serialized:&str)->String{Sha256::digest(serialized.as_bytes()).iter().map(|byte|format!("{byte:02x}")).collect::<Vec<_>>().join("")}
 fn expire_one(conn:&rusqlite::Connection,id:&str,now:&str)->AuraResult<()>{
     conn.execute("UPDATE approvals SET status='expired',resolved_at=?1 WHERE id=?2 AND status IN ('pending','approved') AND expires_at<=?1",params![now,id])?;Ok(())
 }
